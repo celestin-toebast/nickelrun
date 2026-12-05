@@ -2,7 +2,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#257de0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,6 +15,11 @@
 <style>
 :root{color-scheme:light dark;--bg:#f6f7f9;--surface:#fff;--surface-2:#f0f2f5;--line:#e3e6ea;--text:#191919;--text-2:#5c6370;--accent:#257de0;--accent-ink:#fff;--series-1:#257de0;--ok:#0b7a1f;--warn:#a85d00;--bad:#c4271c;--long:#257de0;--quality:#d9531b;--easyc:#8a93a0;--race:#b0357a}
 @media (prefers-color-scheme:dark){:root{--bg:#121316;--surface:#1b1d21;--surface-2:#24272c;--line:#2f333a;--text:#efefef;--text-2:#9ea5b0;--accent:#338ced;--accent-ink:#0b0d10;--series-1:#338ced;--ok:#4cc264;--warn:#e0a13a;--bad:#f0746b;--long:#338ced;--quality:#f08a5a;--easyc:#8a93a0;--race:#e56fb0}}
+/* app-gevoel op telefoon: geen in- of uitzoomen, geen tikflits, geen terugveren */
+html,body,button,input,select,textarea,a,label,summary{touch-action:manipulation}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+body{overscroll-behavior-y:none}
+nav.tabs,.brand,.chip,.btn,button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -108,12 +113,13 @@ nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accen
 .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
 }
 @media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
+input,select,textarea{font-size:16px}
 </style>
 </head>
 <body>
 <div id="banner"></div>
 <header class="top"><div class="top-in">
-  <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-5 7-5s3 4 6 4 3-3 5-4"/><circle cx="19" cy="6" r="2"/></svg>StokvisRunning</div>
+  <div class="brand"><svg viewBox="60 60 380 380" fill="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round"><circle cx="322" cy="112" r="34" fill="currentColor" stroke="none"/><path d="M300 168 L262 272"/><path d="M292 196 L352 232 L396 206"/><path d="M286 206 L232 190 L204 228"/><path d="M262 272 L332 322 L318 408"/><path d="M262 272 L196 330 L120 316"/></g></svg>StokvisRunning</div>
   <nav class="tabs" id="tabs" aria-label="Hoofdmenu"></nav>
   <span class="chip" id="mode" title="Waar je gegevens worden bewaard"></span>
 </div></header>
@@ -125,6 +131,7 @@ nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accen
 <script src="core-wasm.js"></script>
 <script src="charts.js"></script>
 <script src="demo.js"></script>
+<script>['gesturestart','gesturechange','gestureend'].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault()},{passive:false})});</script>
 <script src="config.js"></script>
 <script src="gcal.js"></script>
 <script src="app.js"></script>
