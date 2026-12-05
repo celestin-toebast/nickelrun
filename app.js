@@ -1,0 +1,524 @@
+/* StokvisRunning — de app: opslag, importeren, schermen en acties */
+(function () {
+  'use strict';
+  var E = window.LCEngine, F = window.LCFit, C = window.LCCharts, esc = C.esc;
+  var $ = function (s) { return document.querySelector(s); };
+  var DOW_LONG = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
+  var TYPE_LABEL = { easy: 'Rustig', long: 'Lange duurloop', fartlek: 'Fartlek', tempo: 'Tempo', intervals: 'Intervallen', race: 'Wedstrijd' };
+  var KIND_LABEL = { build: 'Opbouw', recovery: 'Herstelweek', taper: 'Afbouw', race: 'Wedstrijdweek' };
+  var PHASE_LABEL = { base: 'basisfase', build: 'opbouwfase', peak: 'piekfase', taper: 'afbouw' };
+  var STATE_LABEL = { done: '✓ Gedaan', partial: '◐ Deels gedaan', missed: '✕ Gemist', today: '● Vandaag', upcoming: '○ Gepland' };
+
+  var S = {
+    tab: 'overzicht', demo: false, stash: null, busy: '', importLog: null, notes: [], confirm: '',
+    profile: { name: '', maxHr: null, restHr: null, race: null }, plan: null, acts: [],
+    form: { goal: 'half', date: '2027-03-14', goalTime: '1:49:00', days: [1, 3, 5, 6], longDay: 6, startVol: '' },
+    exportScope: '14'
+  };
+
+  /* ---------- hulpjes ---------- */
+  function today() { return E.ymd(new Date()); }
+  function fmtD(s, o) { return E.parseYmd(s).toLocaleDateString('nl-NL', o || { weekday: 'short', day: 'numeric', month: 'short' }); }
+  function kmS(v) { return (Math.round(v * 10) / 10).toString().replace('.', ','); }
+  function monthKey(a) { return E.actYmd(a).slice(0, 7); }
+  function withTimeout(p, ms) { return Promise.race([p, new Promise(function (res) { setTimeout(function () { res(null); }, ms); })]); }
+  function use(name) { return (window.claude && window.claude.use) ? window.claude.use(name) : Promise.resolve(null); }
+  function clean(o) { return JSON.parse(JSON.stringify(o)); }
+  function parseTime(s) {
+    s = String(s || '').trim(); if (!s) return null;
+    var p = s.split(':').map(Number); if (p.some(function (x) { return !isFinite(x); })) return null;
+    if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2]; if (p.length === 2) return p[0] * 60 + p[1]; return null;
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.style.display = 'none'; }, 5200);
+  }
+
+  /* ---------- opslag ---------- */
+  var Store = { kind: 'local', db: null, uid: null };
+  var LS_KEY = 'loopcoach:v1';
+  function col() { return Store.db.collection('data/users/' + Store.uid); }
+  Store.init = async function () {
+    try {
+      var user = await withTimeout(use('user'), 6000), db = await withTimeout(use('db'), 6000);
+      if (user && db) {
+        var id = await user.id();
+        var can = typeof user.can === 'function' ? await user.can('data.write') : null;
+        if (id && can !== false) { Store.db = db; Store.uid = id; Store.kind = 'cloud'; return; }
+      }
+    } catch (e) { /* valt terug op lokaal */ }
+    Store.kind = 'local';
+  };
+  async function loadData() {
+    var data = { profile: null, plan: null, acts: [] };
+    try {
+      if (Store.kind === 'cloud') {
+        var snap = await withTimeout(col().get(), 10000);
+        if (!snap) throw new Error('timeout');
+        snap.docs.forEach(function (d) {
+          var v = d.data() || {};
+          if (d.id === 'profile') data.profile = v;
+          else if (d.id === 'plan') data.plan = v.plan || null;
+          else if (/^acts_/.test(d.id)) data.acts = data.acts.concat(v.acts || []);
+        });
+      } else {
+        var raw = null; try { raw = localStorage.getItem(LS_KEY); } catch (e) { /* geen opslag */ }
+        if (raw) { var j = JSON.parse(raw); data = { profile: j.profile, plan: j.plan, acts: j.acts || [] }; }
+      }
+    } catch (e) { toast('Opgeslagen gegevens konden niet worden geladen; je begint met een lege app.'); }
+    if (data.profile) S.profile = Object.assign(S.profile, data.profile);
+    S.plan = data.plan; S.acts = data.acts.sort(function (a, b) { return a.start - b.start; });
+  }
+  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
+  async function persist(what) {
+    what = what || {}; if (S.demo) return;
+    if (what.plan) setTimeout(function () { calSync(false); }, 50);
+    try {
+      if (Store.kind === 'cloud') {
+        var c = col();
+        if (what.profile) await c.doc('profile').set(clean(S.profile));
+        if (what.plan) { if (S.plan) await c.doc('plan').set(clean({ plan: S.plan })); else await c.doc('plan').delete(); }
+        var months = what.months || [];
+        for (var i = 0; i < months.length; i++) {
+          var list = S.acts.filter(function (a) { return monthKey(a) === months[i]; });
+          if (list.length) await c.doc('acts_' + months[i]).set(clean({ acts: list })); else await c.doc('acts_' + months[i]).delete();
+        }
+      } else localSave();
+    } catch (e) {
+      if (Store.kind === 'cloud') {
+        Store.kind = 'local'; localSave(); renderChrome();
+        toast('Opslaan in je account lukte niet; de gegevens staan nu alleen in deze browser.');
+      }
+    }
+  }
+  async function wipeAll() {
+    var months = Array.from(new Set(S.acts.map(monthKey)));
+    S.acts = []; S.plan = null; S.profile = { name: '', maxHr: null, restHr: null, race: null };
+    if (Store.kind === 'cloud') {
+      try { var c = col(); await c.doc('profile').delete(); await c.doc('plan').delete(); for (var i = 0; i < months.length; i++) await c.doc('acts_' + months[i]).delete(); } catch (e) { toast('Niet alles kon worden gewist.'); }
+    } else { try { localStorage.removeItem(LS_KEY); } catch (e) { /* niets */ } }
+  }
+
+  /* ---------- importeren ---------- */
+  async function importFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []); if (!files.length) return;
+    var found = [], errors = [], ignored = 0, seen = 0;
+    S.busy = 'Bestanden lezen…'; render();
+    async function handle(name, getBuf, getText, depth) {
+      var low = name.toLowerCase(), short = name.split('/').pop();
+      try {
+        if (/\.fit$/.test(low)) found = found.concat(F.parseFit(new Uint8Array(await getBuf())));
+        else if (/\.tcx$/.test(low)) found = found.concat(F.parseTcx(await getText()));
+        else if (/\.gpx$/.test(low)) found = found.concat(F.parseGpx(await getText()));
+        else if (/\.csv$/.test(low)) found = found.concat(F.parseCsv(await getText()));
+        else if (/\.zip$/.test(low) && depth < 3) {
+          if (!window.JSZip) throw new Error('zip-lezer niet geladen');
+          var z = await window.JSZip.loadAsync(await getBuf());
+          var entries = Object.keys(z.files).map(function (k) { return z.files[k]; }).filter(function (e) { return !e.dir && /\.(fit|tcx|gpx|csv|zip)$/i.test(e.name); });
+          for (var i = 0; i < entries.length; i++) {
+            (function (en) { handle.last = en; })(entries[i]);
+            await handle(entries[i].name, function () { return handle.last.async('arraybuffer'); }, function () { return handle.last.async('string'); }, depth + 1);
+            if (i % 25 === 0) { S.busy = 'Bestanden lezen… (' + (++seen) + ')'; $('#view').querySelector('.busy') && ($('#view').querySelector('.busy').textContent = S.busy); await new Promise(function (r) { setTimeout(r, 0); }); }
+          }
+        } else ignored++;
+      } catch (e) {
+        if (/geen activiteit|Geen geldig FIT/i.test(e.message) && depth > 0) ignored++;
+        else errors.push(short + ': ' + e.message);
+      }
+    }
+    for (var k = 0; k < files.length; k++) {
+      var f = files[k];
+      await handle(f.name, function () { return f.arrayBuffer(); }, function () { return f.text(); }, 0);
+    }
+    var runs = found.filter(function (a) { return a.sport === 'run'; }), other = found.length - runs.length;
+    var res = mergeActs(runs);
+    S.importLog = { files: files.length, added: res.added, dups: res.dups, upgraded: res.upgraded, other: other, ignored: ignored, errors: errors.slice(0, 8), moreErrors: Math.max(0, errors.length - 8) };
+    S.busy = ''; S.notes = [];
+    await persist({ months: res.months });
+    if (S.plan && res.added + res.upgraded > 0) {
+      var r = E.adaptPlan(S.plan, S.acts, S.profile, today());
+      if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); }
+    }
+    render();
+  }
+  function mergeActs(list) {
+    var added = 0, dups = 0, upgraded = 0, touched = {};
+    list.forEach(function (a) {
+      var i = -1;
+      for (var k = 0; k < S.acts.length; k++) { if (E.isDuplicate(S.acts[k], a)) { i = k; break; } }
+      if (i >= 0) {
+        var old = S.acts[i];
+        if (Object.keys(a.bests || {}).length > Object.keys(old.bests || {}).length) { touched[monthKey(old)] = 1; touched[monthKey(a)] = 1; S.acts[i] = a; upgraded++; } else dups++;
+      } else { S.acts.push(a); touched[monthKey(a)] = 1; added++; }
+    });
+    S.acts.sort(function (a, b) { return a.start - b.start; });
+    return { added: added, dups: dups, upgraded: upgraded, months: Object.keys(touched) };
+  }
+
+  /* ---------- downloaden ---------- */
+  async function browserSave(filename, data) {
+    try {
+      var type = /\.zip$/.test(filename) ? 'application/zip' : /\.ics$/.test(filename) ? 'text/calendar' : /\.json$/.test(filename) ? 'application/json' : 'application/octet-stream';
+      var blob = data instanceof Blob ? data : new Blob([data], { type: type });
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('Klaar: ' + filename + ' staat in je downloads.');
+    } catch (e) { toast('Opslaan lukte niet.'); }
+  }
+  async function saveFile(filename, data) {
+    var dl = await withTimeout(use('downloads'), 2000);
+    if (!dl) { await browserSave(filename, data); return; }
+    try { await dl.save({ filename: filename, data: data }); toast('Klaar: ' + filename); }
+    catch (e) { if (!e || e.code !== 'declined') toast('Opslaan lukte niet (' + ((e && e.code) || 'fout') + ').'); }
+  }
+  function scopeWorkouts() {
+    var t = today(), days = S.exportScope === 'all' ? 9999 : +S.exportScope, out = [];
+    S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { var d = E.dayDiff(E.parseYmd(t), E.parseYmd(w.date)); if (d >= 0 && d < days) out.push(w); }); });
+    return out;
+  }
+  async function exportWatch() {
+    var list = scopeWorkouts().filter(function (w) { return w.type !== 'race'; });
+    if (!list.length) { toast('Geen trainingen in deze periode.'); return; }
+    if (!window.JSZip) { toast('Zip-onderdeel niet geladen.'); return; }
+    var zip = new window.JSZip();
+    list.forEach(function (w) { zip.file(E.fitFileName(w), E.fitWorkout(w, S.plan)); });
+    zip.file('LEESMIJ.txt', 'StokvisRunning-workouts\r\n\r\n1. Pak deze zip uit.\r\n2. Sluit je Garmin-horloge met USB aan op je computer.\r\n3. Kopieer de .fit-bestanden naar de map GARMIN/NewFiles (sommige modellen: GARMIN/Workouts) op het horloge.\r\n4. Koppel het horloge los. De workouts staan daarna onder Trainen > Workouts.\r\n\r\nLet op: dit is getest met een FIT-lezer, maar niet op elk horlogemodel. Staat een workout er niet tussen, gebruik dan de agenda-export (.ics) en voer de stappen met de hand in.\r\n');
+    var blob = await zip.generateAsync({ type: 'blob' });
+    await saveFile('stokvisrunning-workouts.zip', blob);
+  }
+  async function exportIcs() { await saveFile('stokvisrunning-schema.ics', E.exportIcs(S.plan)); }
+  async function exportBackup() { await saveFile('stokvisrunning-backup.json', JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); }
+
+  /* ---------- schema maken / bijstellen ---------- */
+  function autoStartVol() { return Math.round(E.recentAvgKm(S.acts, today(), 4) * 10) / 10; }
+  function autoStartLong() {
+    var from = E.addDays(E.parseYmd(today()), -42).getTime() / 1000, m = 0;
+    S.acts.forEach(function (x) { if (x.sport === 'run' && x.start >= from && x.dist > m) m = x.dist; });
+    return Math.round(m / 1000 * 0.8 * 2) / 2;
+  }
+  var CAL = { state: '', msg: '' };
+  function calTime() { return (S.profile && S.profile.calTime) || ''; }
+  function calSync(interactive) {
+    var G = window.LCGcal; if (!G || S.demo || !G.configured() || !G.wanted()) return Promise.resolve();
+    if (!S.plan) { return Promise.resolve(); }
+    CAL.state = 'bezig'; CAL.msg = ''; if (S.tab === 'instellingen') render();
+    return G.sync(S.plan, today(), { interactive: !!interactive, time: calTime() }).then(function (c) {
+      if (!c) return;
+      CAL.state = 'ok'; CAL.msg = 'Agenda bijgewerkt: ' + c.created + ' nieuw, ' + c.updated + ' gewijzigd, ' + c.deleted + ' verwijderd.';
+      if (interactive || c.created + c.updated + c.deleted > 0) toast(CAL.msg);
+      if (S.tab === 'instellingen') render();
+    }, function (e) {
+      CAL.state = 'fout'; CAL.msg = 'Agenda niet bijgewerkt: ' + (e && e.message || 'fout') + '. Tik op Nu synchroniseren.';
+      toast(CAL.msg); if (S.tab === 'instellingen') render();
+    });
+  }
+  function calCard() {
+    var G = window.LCGcal; if (!G) return '';
+    var h = '<div class="card" style="margin-top:14px"><h2>Google Agenda</h2>';
+    if (!G.configured()) {
+      return h + '<p class="muted small">Koppel je schema aan Google Agenda. Elke wijziging in het schema komt dan vanzelf in je agenda. Vul hiervoor eenmalig een Google-client-ID in (zie de uitleg in de README).</p>' +
+        '<div class="row"><label class="f" style="flex:1">Google-client-ID<input type="text" data-cal="cid" placeholder="123456-abc.apps.googleusercontent.com"></label><button class="btn" data-a="cal-cid">Opslaan</button></div></div>';
+    }
+    h += '<p class="muted small">' + (G.wanted() ? 'Gekoppeld. Een eigen agenda "StokvisRunning" wordt automatisch bijgehouden, ook als het schema zich aanpast na een upload.' : 'Zet je trainingen in een eigen agenda "StokvisRunning". Alleen die agenda wordt door de app gelezen of gewijzigd.') + '</p>';
+    h += '<div class="grid g3"><label class="f">Starttijd (leeg = hele dag)<input type="time" data-p="calTime" value="' + esc(calTime()) + '"></label></div>';
+    h += '<div class="row" style="margin-top:10px">' + (G.wanted() ? '<button class="btn" data-a="cal-sync">Nu synchroniseren</button><button class="btn" data-a="cal-off">Ontkoppelen</button>' : '<button class="btn" data-a="cal-on">Koppelen met Google Agenda</button>') + '</div>';
+    if (CAL.state) h += '<p class="small" style="margin:8px 0 0">' + esc(CAL.state === 'bezig' ? 'Bezig met synchroniseren…' : CAL.msg) + '</p>';
+    return h + '</div>';
+  }
+  function makePlan() {
+    var f = S.form, errs = [];
+    if (!f.date) errs.push('Kies een wedstrijddatum.');
+    else if (f.date <= today()) errs.push('De wedstrijddatum moet in de toekomst liggen.');
+    if (f.days.length < 3 || f.days.length > 6) errs.push('Kies 3 tot 6 trainingsdagen.');
+    var gt = f.goalTime ? parseTime(f.goalTime) : null;
+    if (f.goalTime && !gt) errs.push('Doeltijd niet herkend. Gebruik bijvoorbeeld 50:00 of 1:45:00.');
+    if (errs.length) { toast(errs[0]); return; }
+    var fit = E.estimateFitness(S.acts, S.profile, today());
+    var vol = f.startVol !== '' ? parseFloat(String(f.startVol).replace(',', '.')) : autoStartVol();
+    var spec = { goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
+    try { S.plan = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
+    S.notes = []; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0);
+  }
+  function adaptNow() {
+    var r = E.adaptPlan(S.plan, S.acts, S.profile, today());
+    if (r.finished) { toast('De wedstrijd is geweest. Maak een nieuw schema.'); return; }
+    if (r.stale) { toast('Geen runs in de laatste 10 dagen gevonden. Upload eerst je recente activiteiten; zonder data pas ik niets aan.'); return; }
+    if (r.unchanged) { S.notes = ['Je zit op koers: geen aanpassingen nodig.']; render(); return; }
+    S.plan = r.plan; S.notes = r.changes; persist({ plan: true }); render();
+  }
+
+  /* ---------- schermen ---------- */
+  function viewWelcome() {
+    return '<div class="card empty"><h1 style="margin-top:0">Welkom bij StokvisRunning</h1>' +
+      '<p class="sub" style="max-width:560px;margin:8px auto 20px">Upload je Garmin-activiteiten en StokvisRunning schat je fitheid, rekent je tempozones uit en maakt een trainingsschema dat meebeweegt met wat je werkelijk loopt.</p>' +
+      '<div class="row" style="justify-content:center"><button class="btn primary" data-a="tab" data-t="data">Garmin-bestanden uploaden</button><button class="btn" data-a="demo">Bekijk het voorbeeld</button></div>' +
+      '<p class="muted small" style="margin-top:18px">Je bestanden worden in je browser gelezen. Alleen de samenvatting per run (afstand, tijd, hartslag, beste inspanningen) wordt opgeslagen.</p></div>';
+  }
+
+  function nextWorkout(plan) {
+    var all = []; plan.weeks.forEach(function (w) { all = all.concat(w.workouts); });
+    return all.find(function (w) { return w.state === 'today' || w.state === 'upcoming'; });
+  }
+  function stepLines(steps, sub) {
+    var out = '';
+    steps.forEach(function (s) {
+      if (s.kind === 'repeat') { out += '<li class="' + (sub ? 'sub2' : '') + '"><b>' + s.times + '× herhalen</b></li>' + stepLines(s.steps, true); return; }
+      var d = s.dist ? (s.dist >= 2000 ? kmS(s.dist / 1000) + ' km' : s.dist + ' m') : E.fmtDur(s.dur);
+      var name = { warmup: 'Inlopen', cooldown: 'Uitlopen', easy: 'Rustig', recover: 'Herstel', work: 'Tempo' }[s.kind] || 'Stap';
+      out += '<li class="' + (sub ? 'sub2' : '') + '">' + name + ' · ' + d + ' · <span class="muted">' + E.fmtPace(s.lo) + '–' + E.fmtPace(s.hi) + '/km</span></li>';
+    });
+    return out;
+  }
+  function workoutCard(w, withSteps) {
+    var d = E.parseYmd(w.date), act = w.actual;
+    var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
+    var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
+    return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
+      '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' +
+      '<div class="small muted">' + esc(w.desc) + '</div>' + line + steps + '</div>' +
+      '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
+  }
+
+  function viewOverview() {
+    if (!S.acts.length) return viewWelcome();
+    var t = today(), fit = E.estimateFitness(S.acts, S.profile, t);
+    var ann = S.plan ? E.annotate(S.plan, S.acts, t) : null;
+    var weekly = E.weeklySeries(S.acts, S.profile, t, 12), cur = weekly[weekly.length - 1];
+    var avg4 = E.recentAvgKm(S.acts, t, 4);
+    var h = '<h1>' + (S.profile.name ? 'Hallo ' + esc(S.profile.name.split(' ')[0]) : 'Overzicht') + '</h1>';
+    h += '<p class="sub">Deze week: <b>' + kmS(cur.km) + ' km</b> in ' + cur.runs + (cur.runs === 1 ? ' run' : ' runs') + ' · gemiddeld ' + kmS(avg4) + ' km per week over de afgelopen 4 weken.</p>';
+    S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
+
+    // volgende training
+    h += '<div class="grid g2">';
+    if (ann) {
+      var nw = nextWorkout(ann);
+      h += '<div class="card"><div class="tag">' + (nw && nw.state === 'today' ? 'Vandaag' : 'Eerstvolgende training') + '</div>';
+      if (nw) h += '<h2 style="margin-top:4px">' + esc(nw.title) + ' · ' + kmS(nw.km) + ' km</h2><p class="muted small" style="margin:0 0 6px">' + esc(fmtD(nw.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><ul class="steps">' + stepLines(nw.steps) + '</ul>';
+      else h += '<p>Geen geplande trainingen meer in dit schema.</p>';
+      h += '</div>';
+    } else {
+      h += '<div class="card"><div class="tag">Schema</div><h2 style="margin-top:4px">Nog geen trainingsschema</h2><p class="muted">Kies een doel en een datum; het schema wordt afgestemd op wat je nu loopt.</p><button class="btn primary" data-a="tab" data-t="schema">Schema maken</button></div>';
+    }
+    // fitheid
+    h += '<div class="card"><div class="tag">Fitheid (VDOT)</div>';
+    if (fit.vdot) {
+      var b = fit.basis;
+      h += '<div class="big">' + String(fit.vdot).replace('.', ',') + '</div><p class="muted small" style="margin:2px 0 8px">Gebaseerd op je snelste ' + (b.dist >= 1000 ? kmS(b.dist / 1000) + ' km' : b.dist + ' m') + ' in ' + E.fmtTime(b.time) + ' (' + esc(fmtD(b.date, { day: 'numeric', month: 'short' })) + '). Een training is zelden een maximale inspanning; dit is dus een voorzichtige schatting.</p>';
+      h += '<div class="tw"><table class="pace-t"><tbody>' + E.predictions(fit.vdot).map(function (p) { return '<tr><td>' + esc(p.label) + '</td><td class="n">' + E.fmtTime(p.time) + '</td><td class="n muted">' + E.fmtPace(p.pace) + '/km</td></tr>'; }).join('') + '</tbody></table></div>';
+    } else h += '<p class="muted">Nog geen inspanning van minimaal 3 km in de laatste 8 weken gevonden. Vul bij Instellingen een recente wedstrijdtijd in, of upload meer runs.</p>';
+    h += '</div></div>';
+
+    // belasting + zones
+    var lr = E.loadRatio(S.acts, S.profile, t), lab, cls, icon;
+    if (lr.ratio === null || lr.chronic < 5) { lab = 'Nog te weinig data'; cls = 'muted'; icon = '–'; }
+    else if (lr.ratio < 0.8) { lab = 'Laag: je bouwt af of rust'; cls = 'muted'; icon = '▼'; }
+    else if (lr.ratio <= 1.3) { lab = 'Optimaal'; cls = 'ok'; icon = '●'; }
+    else if (lr.ratio <= 1.5) { lab = 'Verhoogd: let op herstel'; cls = 'warn'; icon = '▲'; }
+    else { lab = 'Hoog: kans op overbelasting'; cls = 'bad'; icon = '▲'; }
+    h += '<div class="grid g2" style="margin-top:14px"><div class="card"><div class="tag">Belasting laatste 7 dagen</div><div class="big"><span style="color:var(--' + (cls === 'muted' ? 'text-2' : cls) + ')">' + icon + '</span> ' + (lr.ratio ? lr.ratio.toFixed(2).replace('.', ',') + '×' : '–') + '</div><p class="small" style="margin:2px 0 0"><b>' + lab + '</b></p><p class="muted small" style="margin:4px 0 0">Verhouding tussen deze week en je 4-wekengemiddelde, berekend uit duur en hartslag. Tussen 0,8 en 1,3 is een goede zone.</p></div>';
+    if (fit.vdot) {
+      var P = E.pacesFor(fit.vdot);
+      h += '<div class="card"><div class="tag">Jouw tempozones</div><div class="tw"><table class="pace-t"><tbody>' +
+        '<tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '/km</td><td class="muted small">praten lukt</td></tr>' +
+        '<tr><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '/km</td><td class="muted small">stevig, vol te houden</td></tr>' +
+        '<tr><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '/km</td><td class="muted small">comfortabel hard, ±1 uur</td></tr>' +
+        '<tr><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '/km</td><td class="muted small">hard, 3 tot 5 min per herhaling</td></tr></tbody></table></div></div>';
+    } else h += '<div class="card"><div class="tag">Jouw tempozones</div><p class="muted">Verschijnen zodra er een recente inspanning bekend is.</p></div>';
+    h += '</div>';
+
+    // grafieken
+    var planned = {}; if (S.plan) S.plan.weeks.forEach(function (w) { planned[w.start] = w.plannedKm; });
+    var bars = weekly.map(function (w) {
+      return { label: fmtD(w.start, { day: 'numeric', month: 'short' }), value: Math.round(w.km * 10) / 10, planned: planned[w.start] || 0,
+        tip: 'Week van ' + fmtD(w.start, { day: 'numeric', month: 'long' }) + ': ' + kmS(w.km) + ' km in ' + w.runs + ' runs' + (planned[w.start] ? ' · gepland ' + kmS(planned[w.start]) + ' km' : '') };
+    });
+    h += '<div class="card" style="margin-top:14px"><h2>Kilometers per week</h2><div class="legend"><span><i style="background:var(--series-1)"></i>Gelopen</span>' + (S.plan ? '<span><i style="background:var(--text);height:3px;margin-top:3px"></i>Gepland in schema</span>' : '') + '</div><div class="chart" id="ch-bars"><div class="cb">' + C.bar(bars, { label: 'Kilometers per week' }) + '</div></div>' +
+      C.table(['Week van', 'Gelopen (km)', 'Runs', 'Gepland (km)'], weekly.map(function (w) { return [fmtD(w.start, { day: 'numeric', month: 'short' }), kmS(w.km), String(w.runs), planned[w.start] ? kmS(planned[w.start]) : '–']; })) + '</div>';
+    var trend = E.fitnessTrend(S.acts, S.profile, t, 12);
+    var pts = trend.map(function (p) { return { label: fmtD(p.date, { day: 'numeric', month: 'short' }), value: p.vdot, tip: fmtD(p.date, { day: 'numeric', month: 'long' }) + ': VDOT ' + (p.vdot ? String(p.vdot).replace('.', ',') : 'geen inspanning') }; });
+    h += '<div class="card" style="margin-top:14px"><h2>Fitheid in de tijd (VDOT)</h2><p class="muted small" style="margin:0 0 6px">Elk punt is je beste inspanning uit de 6 weken ervoor. Een gat betekent: geen snelle run in die periode.</p><div class="chart" id="ch-line"><div class="cb">' + C.line(pts, { label: 'VDOT per week' }) + '</div></div>' +
+      C.table(['Datum', 'VDOT'], trend.map(function (p) { return [fmtD(p.date, { day: 'numeric', month: 'short' }), p.vdot ? String(p.vdot).replace('.', ',') : '–']; })) + '</div>';
+    return h;
+  }
+
+  function viewSchema() {
+    if (!S.plan) return viewPlanForm();
+    var t = today(), plan = E.annotate(S.plan, S.acts, t), cur = E.currentWeekIdx(S.plan, t), P = plan.paces;
+    var daysLeft = E.dayDiff(E.parseYmd(t), E.parseYmd(plan.raceDate));
+    var h = '<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
+      '<p class="sub">' + (daysLeft >= 0 ? 'Nog ' + daysLeft + ' dagen (' + Math.ceil(daysLeft / 7) + ' weken)' : 'De wedstrijd is geweest') + ' · VDOT ' + String(plan.vdot).replace('.', ',') + ' · voorspelde tijd ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p></div></div>';
+    plan.warnings.forEach(function (w) { h += '<div class="notice"><b class="k">Let op</b>' + esc(w) + '</div>'; });
+    S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Bijgesteld</b>' + esc(n) + '</div>'; });
+    h += '<div class="card" style="margin:10px 0"><div class="row"><button class="btn primary" data-a="adapt">Pas schema aan op mijn data</button>' +
+      '<label class="f" style="flex-direction:row;align-items:center;gap:6px">Export voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
+      '<button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
+      '<span style="flex:1"></span>' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema</button>') + '</div>' +
+      '<p class="muted small" style="margin:8px 0 0">Na elke upload past StokvisRunning het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
+    h += '<div class="card" style="margin:10px 0"><div class="tag">Tempo\'s in dit schema</div><div class="tw"><table class="pace-t"><tbody><tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '</td><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '</td><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '</td><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '</td></tr></tbody></table></div></div>';
+    if (plan.log && plan.log.length) {
+      h += '<details class="card" style="margin:10px 0"><summary style="cursor:pointer;font-weight:650">Aanpassingen aan dit schema (' + plan.log.length + ')</summary>' + plan.log.slice().reverse().map(function (l) { return '<p class="small" style="margin:8px 0 0"><b>' + esc(fmtD(l.date, { day: 'numeric', month: 'long' })) + '</b><br>' + l.notes.map(esc).join('<br>') + '</p>'; }).join('') + '</details>';
+    }
+    plan.weeks.forEach(function (wk) {
+      var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
+      var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
+      h += '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur ? ' open' : '') + '><summary><div><b>Week ' + (wk.idx + 1) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + (isCur ? ' · deze week' : '') + '</span></div>' +
+        '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
+        wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
+    });
+    return h;
+  }
+
+  function viewPlanForm() {
+    var f = S.form, auto = autoStartVol(), t = today();
+    var tmr = E.ymd(E.addDays(E.parseYmd(t), 1));
+    var h = '<h1>Nieuw trainingsschema</h1><p class="sub">Het schema begint bij wat je nu werkelijk loopt en bouwt veilig op naar je wedstrijd.</p><div class="card"><div class="grid g3">' +
+      '<label class="f">Doel<select data-f="goal">' + Object.keys(E.GOALS).map(function (k) { return '<option value="' + k + '"' + (f.goal === k ? ' selected' : '') + '>' + esc(E.GOALS[k].label) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">Datum wedstrijd<input type="date" data-f="date" min="' + tmr + '" value="' + esc(f.date) + '"></label>' +
+      '<label class="f">Doeltijd (optioneel)<input type="text" data-f="goalTime" placeholder="bijv. 50:00 of 1:45:00" value="' + esc(f.goalTime) + '"></label>' +
+      '<label class="f">Huidig volume (km per week)<input type="text" inputmode="decimal" data-f="startVol" placeholder="automatisch: ' + (auto ? kmS(auto) : 'onbekend, 10') + '" value="' + esc(f.startVol) + '"></label></div>' +
+      '<div class="row" style="margin-top:8px"><span class="muted small">Snel kiezen:</span>' + [8, 12, 16].map(function (n) { return '<button class="btn" style="padding:4px 10px" data-a="weeks" data-n="' + n + '">over ' + n + ' weken</button>'; }).join('') + '</div>' +
+      '<div style="margin-top:14px"><div class="small muted" style="font-weight:600;margin-bottom:6px">Trainingsdagen (3 tot 6)</div><div class="days">' + E.DOW.map(function (d, i) { return '<button data-a="day" data-d="' + i + '" aria-pressed="' + (f.days.indexOf(i) >= 0) + '">' + d + '</button>'; }).join('') + '</div></div>' +
+      '<div style="margin-top:14px"><label class="f" style="max-width:240px">Dag van de lange duurloop<select data-f="longDay">' + f.days.slice().sort(function (a, b) { return a - b; }).map(function (d) { return '<option value="' + d + '"' + (f.longDay === d ? ' selected' : '') + '>' + DOW_LONG[d] + '</option>'; }).join('') + '</select></label></div>' +
+      '<div style="margin-top:16px"><button class="btn primary" data-a="makeplan">Schema maken</button></div></div>' +
+      '<p class="muted small">Eerlijk vooraf: het schema is gebaseerd op bewezen regels (Daniels-tempozones, maximaal ±7,5% opbouw per week, elke vierde week herstel), geen medisch advies. Als je doel niet haalbaar lijkt binnen die opbouw, zie je dat hierboven als waarschuwing.</p>';
+    return h;
+  }
+
+  function viewData() {
+    var h = '<h1>Garmin-data</h1><p class="sub">Sleep je bestanden hierheen. Dubbele activiteiten worden herkend en overgeslagen.</p>';
+    h += '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Bestanden kiezen"><b>' + (S.busy ? '' : 'Kies bestanden of sleep ze hierheen') + '</b><div class="busy">' + esc(S.busy) + '</div><div class="muted small" style="margin-top:6px">.fit · .tcx · .gpx · Garmin Connect CSV · .zip (ook de volledige data-export)</div><input type="file" id="file" multiple accept=".fit,.tcx,.gpx,.csv,.zip" style="display:none"></div>';
+    var L = S.importLog;
+    if (L) {
+      h += '<div class="notice ok"><b class="k">Import klaar</b>' + L.added + ' nieuwe run' + (L.added === 1 ? '' : 's') + ' toegevoegd' + (L.upgraded ? ', ' + L.upgraded + ' verrijkt met meer detail' : '') + (L.dups ? ', ' + L.dups + ' dubbel overgeslagen' : '') + (L.other ? ', ' + L.other + ' andere sport overgeslagen' : '') + (L.ignored ? ', ' + L.ignored + ' overige bestanden genegeerd' : '') + '.</div>';
+      if (L.errors.length) h += '<div class="notice bad"><b class="k">Niet gelukt</b><ul style="margin:4px 0 0;padding-left:18px">' + L.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' + (L.moreErrors ? '<div class="small muted">… en nog ' + L.moreErrors + ' meldingen</div>' : '') + '</div>';
+      S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
+    }
+    h += '<details class="card" style="margin:14px 0"><summary style="cursor:pointer;font-weight:650">Hoe kom ik aan mijn Garmin-bestanden?</summary><ol class="small" style="padding-left:18px"><li><b>Hele lijst als CSV</b>: Garmin Connect (website) → Activiteiten → Alle activiteiten → scroll tot alles geladen is → <i>Exporteer CSV</i>. Snel, maar zonder detail per km; de fitheidsschatting is dan grover.</li><li><b>Per activiteit</b>: open de activiteit → tandwiel → <i>Origineel exporteren</i> (zip met .fit). Dit geeft de beste schatting.</li><li><b>Alles in één keer</b>: garmin.com → Account → Gegevensbeheer → <i>Je gegevens exporteren</i>. Je krijgt een e-mail met een zip (kan een dag duren); die kun je hier direct uploaden.</li></ol><p class="muted small" style="margin:0">Een directe koppeling met Garmin Connect is er bewust niet: Garmin geeft die API alleen aan goedgekeurde bedrijfspartners.</p></details>';
+    h += '<div class="card"><h2>Activiteiten (' + S.acts.length + ' runs)</h2>';
+    if (!S.acts.length) h += '<p class="muted">Nog niets geüpload.</p>';
+    else {
+      var rows = S.acts.slice().reverse().slice(0, 60);
+      h += '<div class="tw"><table><thead><tr><th>Datum</th><th class="n">Afstand</th><th class="n">Tijd</th><th class="n">Tempo</th><th class="n">Hartslag</th><th>Bron</th></tr></thead><tbody>' + rows.map(function (a) {
+        return '<tr><td>' + esc(fmtD(E.actYmd(a))) + (a.name ? ' <span class="muted small">' + esc(a.name) + '</span>' : '') + '</td><td class="n">' + kmS(a.dist / 1000) + ' km</td><td class="n">' + E.fmtTime(a.dur) + '</td><td class="n">' + E.fmtPace(a.dur / (a.dist / 1000)) + '/km</td><td class="n">' + (a.avgHr || '–') + '</td><td class="muted small">' + esc(a.src === 'csv' ? 'CSV' : a.src === 'demo' ? 'demo' : a.src.toUpperCase()) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' + (S.acts.length > 60 ? '<p class="muted small">Laatste 60 van ' + S.acts.length + ' runs.</p>' : '');
+    }
+    return h + '</div>';
+  }
+
+  function viewSettings() {
+    var p = S.profile, race = p.race || {}, est = E.estimateMaxHr(S.acts, { maxHr: null });
+    var h = '<h1>Instellingen</h1><p class="sub">Alles wat je hier invult wordt gebruikt voor tempo\'s en belasting.</p><div class="card"><div class="grid g3">' +
+      '<label class="f">Naam<input type="text" data-p="name" value="' + esc(p.name || '') + '"></label>' +
+      '<label class="f">Maximale hartslag<input type="number" min="140" max="230" data-p="maxHr" placeholder="geschat: ' + est + '" value="' + esc(p.maxHr || '') + '"></label>' +
+      '<label class="f">Rusthartslag<input type="number" min="30" max="100" data-p="restHr" placeholder="55" value="' + esc(p.restHr || '') + '"></label></div>' +
+      '<h3 style="margin-top:18px">Recente wedstrijd of testloop</h3><p class="muted small" style="margin:0 0 8px">Een echte wedstrijd (of een volle 5 km-test) geeft een veel scherpere fitheidsschatting dan trainingsdata. Telt mee tot 4 maanden na de datum.</p><div class="grid g3">' +
+      '<label class="f">Afstand<select data-r="dist"><option value="">–</option>' + [[5000, '5 km'], [10000, '10 km'], [21097, 'Halve marathon'], [42195, 'Marathon']].map(function (o) { return '<option value="' + o[0] + '"' + (race.dist === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">Tijd<input type="text" data-r="time" placeholder="bijv. 24:30" value="' + (race.time ? esc(E.fmtTime(race.time)) : '') + '"></label>' +
+      '<label class="f">Datum<input type="date" data-r="date" max="' + today() + '" value="' + esc(race.date || '') + '"></label></div></div>';
+    h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : Store.kind === 'cloud' ? 'in je eigen account (alleen jij ziet het)' : 'alleen in deze browser. Open de app ingelogd in Claude om op te slaan in je account.') + '</p><div class="row">' +
+      '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
+      (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
+    h += calCard();
+    return h;
+  }
+
+  /* ---------- renderen ---------- */
+  function renderChrome() {
+    var tabs = [['overzicht', 'Overzicht'], ['schema', 'Schema'], ['data', 'Garmin-data'], ['instellingen', 'Instellingen']];
+    $('#tabs').innerHTML = tabs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>'; }).join('');
+    $('#mode').textContent = S.demo ? 'Demo' : Store.kind === 'cloud' ? 'Opslag: je account' : 'Opslag: deze browser';
+    $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
+  }
+  function render() {
+    renderChrome();
+    var y = window.scrollY, v = S.tab === 'schema' ? viewSchema() : S.tab === 'data' ? viewData() : S.tab === 'instellingen' ? viewSettings() : viewOverview();
+    $('#view').innerHTML = v;
+    document.querySelectorAll('.chart').forEach(C.attachTip);
+    var drop = $('#drop'); if (drop) wireDrop(drop);
+    window.scrollTo(0, y);
+  }
+  function wireDrop(drop) {
+    var input = $('#file');
+    drop.addEventListener('click', function () { if (!S.busy) input.click(); });
+    drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+    input.addEventListener('change', function () { importFiles(input.files); });
+    ['dragenter', 'dragover'].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+    drop.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files) importFiles(e.dataTransfer.files); });
+  }
+
+  /* ---------- demo ---------- */
+  function demoOn() {
+    if (!S.demo) S.stash = { profile: S.profile, plan: S.plan, acts: S.acts, importLog: S.importLog };
+    var d = window.LCDemo.make(today());
+    S.demo = true; S.profile = d.profile; S.plan = d.plan; S.acts = d.acts; S.notes = d.plan.log && d.plan.log.length ? d.plan.log[d.plan.log.length - 1].notes : []; S.importLog = null; S.tab = 'overzicht'; render(); window.scrollTo(0, 0);
+  }
+  function demoOff() {
+    if (S.stash) { S.profile = S.stash.profile; S.plan = S.stash.plan; S.acts = S.stash.acts; S.importLog = S.stash.importLog; }
+    S.demo = false; S.stash = null; S.notes = []; S.tab = 'overzicht'; render();
+  }
+
+  /* ---------- events ---------- */
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-a]'); if (!b) return;
+    var a = b.getAttribute('data-a');
+    switch (a) {
+      case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; render(); window.scrollTo(0, 0); break;
+      case 'demo': demoOn(); break;
+      case 'demo-off': demoOff(); break;
+      case 'day': var d = +b.getAttribute('data-d'), i = S.form.days.indexOf(d);
+        if (i >= 0) S.form.days.splice(i, 1); else S.form.days.push(d);
+        if (S.form.days.indexOf(S.form.longDay) < 0 && S.form.days.length) S.form.longDay = Math.max.apply(null, S.form.days);
+        render(); break;
+      case 'weeks': var n = +b.getAttribute('data-n'); S.form.date = E.ymd(E.addDays(E.mondayOf(new Date()), 7 * (n - 1) + 6)); render(); break;
+      case 'makeplan': makePlan(); break;
+      case 'cal-on': window.LCGcal.connect().then(function () { return calSync(true); }, function (e) { CAL.state = 'fout'; CAL.msg = 'Koppelen mislukt: ' + (e && e.message || 'fout'); toast(CAL.msg); render(); }); break;
+      case 'cal-sync': calSync(true); break;
+      case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
+      case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
+      case 'adapt': adaptNow(); break;
+      case 'ics': exportIcs(); break;
+      case 'watch': exportWatch(); break;
+      case 'backup': exportBackup(); break;
+      case 'newplan': S.confirm = 'newplan'; render(); break;
+      case 'newplan-yes': S.plan = null; S.notes = []; S.confirm = ''; persist({ plan: true }); render(); break;
+      case 'wipe': S.confirm = 'wipe'; render(); break;
+      case 'wipe-yes': S.confirm = ''; wipeAll().then(function () { S.importLog = null; render(); toast('Alle gegevens gewist.'); }); break;
+      case 'confirm-no': S.confirm = ''; render(); break;
+    }
+  });
+  document.addEventListener('input', function (e) {
+    var el = e.target, f = el.getAttribute && el.getAttribute('data-f');
+    if (f && f in S.form) S.form[f] = f === 'longDay' ? +el.value : el.value;
+  });
+  document.addEventListener('change', function (e) {
+    var el = e.target, f = el.getAttribute('data-f'), p = el.getAttribute('data-p'), r = el.getAttribute('data-r');
+    if (f === 'exportScope') { S.exportScope = el.value; return; }
+    if (f === 'longDay') { S.form.longDay = +el.value; return; }
+    if (p) {
+      var v = el.value.trim();
+      S.profile[p] = (p === 'name' || p === 'calTime') ? v : (v === '' ? null : Math.round(+v));
+      persist({ profile: true });
+      if (p === 'calTime') calSync(false);
+      return;
+    }
+    if (r) {
+      var q = $('[data-r=dist]').value, tm = parseTime($('[data-r=time]').value), dt = $('[data-r=date]').value;
+      S.profile.race = (q && tm && dt) ? { dist: +q, time: tm, date: dt } : null;
+      if (r === 'time' && el.value && !tm) toast('Tijd niet herkend. Gebruik bijvoorbeeld 24:30 of 1:45:00.');
+      persist({ profile: true });
+      if (S.profile.race) toast('Wedstrijdtijd opgeslagen; fitheid wordt hiermee herberekend.');
+    }
+  });
+
+  /* ---------- start ---------- */
+  (async function init() {
+    await Store.init();
+    await loadData();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
+    if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
+    render();
+  })();
+})();

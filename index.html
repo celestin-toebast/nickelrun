@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#257de0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="StokvisRunning">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>StokvisRunning — trainingsschema's op basis van je Garmin-data</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--surface:#fff;--surface-2:#f0f2f5;--line:#e3e6ea;--text:#191919;--text-2:#5c6370;--accent:#257de0;--accent-ink:#fff;--series-1:#257de0;--ok:#0b7a1f;--warn:#a85d00;--bad:#c4271c;--long:#257de0;--quality:#d9531b;--easyc:#8a93a0;--race:#b0357a}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--surface:#1b1d21;--surface-2:#24272c;--line:#2f333a;--text:#efefef;--text-2:#9ea5b0;--accent:#338ced;--accent-ink:#0b0d10;--series-1:#338ced;--ok:#4cc264;--warn:#e0a13a;--bad:#f0746b;--long:#338ced;--quality:#f08a5a;--easyc:#8a93a0;--race:#e56fb0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+</style>
+<style>
+a{color:var(--accent)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 16px 64px}
+header.top{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top-in{max-width:1040px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:750;font-size:18px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.brand svg{width:22px;height:22px}
+nav.tabs{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto}
+nav.tabs button{background:none;border:0;color:var(--text-2);font:inherit;font-weight:600;padding:8px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--text)}
+nav.tabs button:hover{color:var(--text)}
+.chip{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:2px 10px;color:var(--text-2);background:var(--surface-2);white-space:nowrap}
+h1{font-size:24px;letter-spacing:-.015em;margin:24px 0 4px}
+h2{font-size:17px;margin:0 0 8px;letter-spacing:-.005em}
+h3{font-size:15px;margin:0 0 4px}
+.sub{color:var(--text-2);margin:0 0 16px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.card.flat{background:transparent;border-style:dashed}
+.big{font-size:34px;font-weight:750;letter-spacing:-.02em;line-height:1.1}
+.muted{color:var(--text-2)}
+.small{font-size:13px}
+button.btn,a.btn{font:inherit;font-weight:650;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text);padding:8px 14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button.btn:hover{background:var(--surface-2)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.primary:hover{filter:brightness(1.06);background:var(--accent)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px;color:var(--text-2)}
+input,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-width:0}
+.days{display:flex;gap:6px;flex-wrap:wrap}
+.days button{min-width:44px;padding:8px 0;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-weight:650;cursor:pointer}
+.days button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.notice{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--surface);border-radius:10px;padding:10px 14px;margin:10px 0}
+.notice.ok{border-left-color:var(--ok)}
+.notice.bad{border-left-color:var(--bad)}
+.notice b.k{display:inline-block;margin-right:6px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:28px;text-align:center;background:var(--surface);cursor:pointer}
+.drop.over{border-color:var(--accent);background:var(--surface-2)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:top}
+th{color:var(--text-2);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
+td.n,th.n{text-align:right}
+.tw{overflow-x:auto}
+.wk{background:var(--surface);border:1px solid var(--line);border-radius:14px;margin:10px 0;overflow:hidden}
+.wk>summary{list-style:none;cursor:pointer;padding:12px 16px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+.wk>summary::-webkit-details-marker{display:none}
+.wk[open]>summary{border-bottom:1px solid var(--line)}
+.wk .bar{grid-column:1/-1;height:6px;background:var(--surface-2);border-radius:3px;position:relative;overflow:hidden}
+.wk .bar i{position:absolute;inset:0 auto 0 0;background:var(--series-1);border-radius:3px}
+.wk.cur{border-color:var(--accent)}
+.wo{display:grid;grid-template-columns:64px 1fr auto;gap:4px 12px;padding:10px 16px;border-top:1px solid var(--line);border-left:4px solid var(--easyc)}
+.wo:first-of-type{border-top:0}
+.wo.long{border-left-color:var(--long)}.wo.fartlek,.wo.tempo,.wo.intervals{border-left-color:var(--quality)}.wo.race{border-left-color:var(--race)}
+.wo .d{font-weight:700}
+.wo .t{font-weight:650}
+.wo .desc{grid-column:2/-1;color:var(--text-2);font-size:13px}
+.st{font-size:12px;font-weight:700;white-space:nowrap}
+.st.done{color:var(--ok)}.st.missed{color:var(--bad)}.st.partial{color:var(--warn)}.st.today{color:var(--accent)}.st.upcoming{color:var(--text-2)}
+.steps{margin:6px 0 0;padding:0;list-style:none;font-size:13px}
+.steps li{padding:2px 0;color:var(--text)}
+.steps li.sub2{padding-left:16px}
+.tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-2)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-2);margin:4px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--text-2);font-size:11px;font-family:inherit}
+.tip{position:absolute;pointer-events:none;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.18);z-index:3;display:none;white-space:nowrap}
+.hit{fill:transparent;cursor:default}
+details.tbl summary{cursor:pointer;color:var(--text-2);font-size:12px;margin-top:6px}
+.banner{background:var(--accent);color:var(--accent-ink);padding:8px 16px;text-align:center;font-weight:600}
+.banner button{margin-left:10px;font:inherit;font-weight:700;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;padding:2px 10px;cursor:pointer}
+.empty{text-align:center;padding:40px 16px}
+.pace-t td:first-child{font-weight:650}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw;z-index:20;font-weight:600}
+@media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
+</style>
+</head>
+<body>
+<div id="banner"></div>
+<header class="top"><div class="top-in">
+  <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-1 4-5 7-5s3 4 6 4 3-3 5-4"/><circle cx="19" cy="6" r="2"/></svg>StokvisRunning</div>
+  <nav class="tabs" id="tabs" aria-label="Hoofdmenu"></nav>
+  <span class="chip" id="mode" title="Waar je gegevens worden bewaard"></span>
+</div></header>
+<main class="wrap" id="view" aria-live="polite"><p class="sub" style="margin-top:32px">Laden…</p></main>
+<div id="toast" class="toast" role="status" style="display:none"></div>
+<script src="jszip.min.js"></script>
+<script src="fit.js"></script>
+<script src="engine.js"></script>
+<script src="core-wasm.js"></script>
+<script src="charts.js"></script>
+<script src="demo.js"></script>
+<script src="config.js"></script>
+<script src="gcal.js"></script>
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+</body>
+</html>

@@ -1,0 +1,619 @@
+/* StokvisRunning — rekenmotor: fitheid (VDOT), tempozones, schema-generator, aanpassing, export (.ics, FIT-workout). */
+(function (root) {
+  'use strict';
+
+  /* ---------- datum & opmaak ---------- */
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseYmd(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function mondayOf(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+  function dayDiff(a, b) { return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000); }
+  function actYmd(a) { return ymd(new Date(a.start * 1000)); }
+  function fmtKm(k) { return (Math.round(k * 10) / 10).toString().replace('.', ','); }
+  function fmtPace(s) { if (!isFinite(s)) return '–'; s = Math.round(s); return Math.floor(s / 60) + ':' + pad(s % 60); }
+  function fmtTime(s) {
+    s = Math.round(s); var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return h > 0 ? h + ':' + pad(m) + ':' + pad(x) : m + ':' + pad(x);
+  }
+  function fmtDur(s) { s = Math.round(s); return s % 60 === 0 ? (s / 60) + ' min' : s < 120 ? s + ' sec' : fmtTime(s); }
+  function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function round5(x) { return Math.round(x / 5) * 5; }
+  function roundHalf(x) { return Math.round(x * 2) / 2; }
+
+  /* ---------- fitheid: VDOT (Daniels/Gilbert) ---------- */
+  var CORE = null;
+  function vdotFrom(distM, timeS) {
+    if (CORE) return CORE.vdotFrom(distM, timeS);
+    var t = timeS / 60, v = distM / t;
+    var vo2 = -4.60 + 0.182258 * v + 0.000104 * v * v;
+    var pct = 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+    return vo2 / pct;
+  }
+  function paceAtFraction(vdot, frac) {
+    if (CORE) return CORE.paceAtFraction(vdot, frac);
+    var vo2 = vdot * frac, a = 0.000104, b = 0.182258, c = -4.60 - vo2;
+    var v = (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a); // m/min
+    return 60000 / v; // s/km
+  }
+  function predictTime(vdot, distM) {
+    if (CORE) return CORE.predictTime(vdot, distM);
+    var lo = distM / 8, hi = distM / 1.2;
+    for (var i = 0; i < 70; i++) {
+      var mid = (lo + hi) / 2;
+      if (vdotFrom(distM, mid) > vdot) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  function pacesFor(vdot) {
+    if (CORE) return CORE.paces(vdot);
+    return {
+      easySlow: paceAtFraction(vdot, 0.62), easyFast: paceAtFraction(vdot, 0.72),
+      T: paceAtFraction(vdot, 0.88), I: paceAtFraction(vdot, 0.975),
+      M: predictTime(vdot, 42195) / 42.195, HM: predictTime(vdot, 21097) / 21.097,
+      p10k: predictTime(vdot, 10000) / 10, p5k: predictTime(vdot, 5000) / 5
+    };
+  }
+  function predictions(vdot) {
+    return [[5000, '5 km'], [10000, '10 km'], [21097, 'Halve marathon'], [42195, 'Marathon']].map(function (x) {
+      var t = predictTime(vdot, x[0]); return { dist: x[0], label: x[1], time: t, pace: t / (x[0] / 1000) };
+    });
+  }
+
+  function isRun(a) { return a.sport === 'run'; }
+
+  // Beste recente inspanning -> VDOT. Alleen hardloopactiviteiten in het venster.
+  function estimateFitness(acts, profile, todayStr, windowDays) {
+    windowDays = windowDays || 56;
+    var today = parseYmd(todayStr), efforts = [];
+    var from = addDays(today, -windowDays).getTime() / 1000, to = addDays(today, 1).getTime() / 1000;
+    acts.forEach(function (a) {
+      if (!isRun(a) || a.start < from || a.start >= to) return;
+      var hadBest = false;
+      Object.keys(a.bests || {}).forEach(function (k) {
+        var D = +k, T = a.bests[k];
+        if (D >= 3000 && T > 0) { efforts.push({ dist: D, time: T, date: actYmd(a), vdot: vdotFrom(D, T), kind: 'training' }); hadBest = true; }
+      });
+      if (!hadBest && a.dist >= 3000 && a.dist <= 45000 && a.dur >= 720) {
+        efforts.push({ dist: a.dist, time: a.dur, date: actYmd(a), vdot: vdotFrom(a.dist, a.dur), kind: 'training' });
+      }
+    });
+    if (profile && profile.race && profile.race.dist && profile.race.time && profile.race.date) {
+      var age = dayDiff(parseYmd(profile.race.date), today);
+      if (age >= 0 && age <= 120) efforts.push({ dist: profile.race.dist, time: profile.race.time, date: profile.race.date, vdot: vdotFrom(profile.race.dist, profile.race.time), kind: 'wedstrijd' });
+    }
+    efforts = efforts.filter(function (e) { return e.vdot > 20 && e.vdot < 85; });
+    if (!efforts.length) return { vdot: null, basis: null, efforts: [] };
+    efforts.sort(function (a, b) { return b.vdot - a.vdot; });
+    var best = efforts[0];
+    return { vdot: Math.round(best.vdot * 10) / 10, basis: best, efforts: efforts.slice(0, 5) };
+  }
+
+  /* ---------- statistiek ---------- */
+  function estimateMaxHr(acts, profile) {
+    if (profile && profile.maxHr) return profile.maxHr;
+    var m = 0; acts.forEach(function (a) { if (a.maxHr > m && a.maxHr < 225) m = a.maxHr; });
+    return m >= 160 ? m : 190;
+  }
+  function loadOf(a, profile, maxHr) {
+    if (CORE) return CORE.loadOf(a.dur, a.avgHr > 0 ? a.avgHr : 0, (profile && profile.restHr) || 55, maxHr);
+    var rest = (profile && profile.restHr) || 55, min = a.dur / 60;
+    var x = a.avgHr > 0 ? clamp((a.avgHr - rest) / Math.max(40, maxHr - rest), 0.2, 1) : 0.62;
+    return min * x * 0.64 * Math.exp(1.92 * x);
+  }
+  function weeklySeries(acts, profile, todayStr, nWeeks) {
+    var maxHr = estimateMaxHr(acts, profile), mon = mondayOf(parseYmd(todayStr)), out = [];
+    for (var i = nWeeks - 1; i >= 0; i--) {
+      var s = addDays(mon, -7 * i), e = addDays(s, 7);
+      var st = s.getTime() / 1000, en = e.getTime() / 1000, km = 0, runs = 0, secs = 0, load = 0, longest = 0;
+      acts.forEach(function (a) {
+        if (!isRun(a) || a.start < st || a.start >= en) return;
+        km += a.dist / 1000; runs++; secs += a.dur; load += loadOf(a, profile, maxHr); if (a.dist > longest) longest = a.dist;
+      });
+      out.push({ start: ymd(s), km: km, runs: runs, secs: secs, load: load, longest: longest / 1000 });
+    }
+    return out;
+  }
+  function loadRatio(acts, profile, todayStr) {
+    var maxHr = estimateMaxHr(acts, profile), end = addDays(parseYmd(todayStr), 1).getTime() / 1000;
+    var d7 = end - 7 * 86400, d28 = end - 28 * 86400, acute = 0, chronic = 0;
+    acts.forEach(function (a) {
+      if (!isRun(a) || a.start >= end || a.start < d28) return;
+      var l = loadOf(a, profile, maxHr); chronic += l; if (a.start >= d7) acute += l;
+    });
+    chronic = chronic / 4;
+    return { acute: acute, chronic: chronic, ratio: chronic > 0 ? acute / chronic : null };
+  }
+  function fitnessTrend(acts, profile, todayStr, nWeeks) {
+    var out = [], mon = mondayOf(parseYmd(todayStr));
+    for (var i = nWeeks - 1; i >= 0; i--) {
+      var end = i === 0 ? parseYmd(todayStr) : addDays(mon, -7 * i + 6);
+      var f = estimateFitness(acts, profile, ymd(end), 42);
+      out.push({ date: ymd(end), vdot: f.vdot });
+    }
+    return out;
+  }
+  function recentAvgKm(acts, todayStr, weeks) {
+    var mon = mondayOf(parseYmd(todayStr)), end = mon.getTime() / 1000, start = addDays(mon, -7 * weeks).getTime() / 1000, km = 0;
+    acts.forEach(function (a) { if (isRun(a) && a.start >= start && a.start < end) km += a.dist / 1000; });
+    return km / weeks;
+  }
+  function isDuplicate(a, b) {
+    if (a.id === b.id) return true;
+    if (Math.abs(a.start - b.start) > 15 * 3600) return false;
+    return Math.abs(a.dist - b.dist) <= 0.015 * Math.max(a.dist, b.dist) && Math.abs(a.dur - b.dur) <= 0.03 * Math.max(a.dur, b.dur) + 5;
+  }
+
+  /* ---------- schema: stappen ---------- */
+  var GOALS = {
+    '5k': { dist: 5000, label: '5 km', taper: 1, peakCap: 45, minPeak: 22, longCap: 14, longPeak: 11, longFrac: 0.30, wkMin: 6, tempoMax: 25 },
+    '10k': { dist: 10000, label: '10 km', taper: 1, peakCap: 55, minPeak: 28, longCap: 18, longPeak: 15, longFrac: 0.30, wkMin: 6, tempoMax: 30 },
+    'half': { dist: 21097, label: 'Halve marathon', taper: 2, peakCap: 70, minPeak: 35, longCap: 22, longPeak: 19, longFrac: 0.32, wkMin: 8, tempoMax: 40 },
+    'marathon': { dist: 42195, label: 'Marathon', taper: 3, peakCap: 90, minPeak: 45, longCap: 32, longPeak: 32, longFrac: 0.33, wkMin: 12, tempoMax: 40 }
+  };
+  var TAPER = { '5k': [0.65], '10k': [0.65], 'half': [0.8, 0.55], 'marathon': [0.82, 0.62, 0.4] };
+  var DOW = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+
+  function stepKm(s, fb) {
+    if (s.kind === 'repeat') return s.times * s.steps.reduce(function (t, x) { return t + stepKm(x, fb); }, 0);
+    if (s.dist) return s.dist / 1000;
+    return (s.dur || 0) / (s.pace || fb || 330);
+  }
+  function stepsKm(steps, fb) { return steps.reduce(function (t, s) { return t + stepKm(s, fb); }, 0); }
+  function stepText(s) {
+    if (s.kind === 'repeat') return s.times + '× (' + s.steps.map(stepText).join(' + ') + ')';
+    var d = s.dist ? (s.dist >= 2000 ? fmtKm(s.dist / 1000) + ' km' : Math.round(s.dist) + ' m') : fmtDur(s.dur);
+    switch (s.kind) {
+      case 'warmup': return d + ' inlopen';
+      case 'cooldown': return d + ' uitlopen';
+      case 'easy': return d + ' rustig';
+      case 'recover': return d + ' rustig herstel';
+      default: return d + ' @ ' + fmtPace(s.pace) + '/km';
+    }
+  }
+  function describe(steps) { return steps.map(stepText).join(' · '); }
+
+  function Steps(P) {
+    var easyMid = (P.easySlow + P.easyFast) / 2;
+    return {
+      warm: function (km) { return { kind: 'warmup', dist: Math.round(km * 1000), pace: easyMid, lo: P.easyFast, hi: P.easySlow }; },
+      cool: function (km) { return { kind: 'cooldown', dist: Math.round(km * 1000), pace: easyMid, lo: P.easyFast, hi: P.easySlow }; },
+      easy: function (km) { return { kind: 'easy', dist: Math.round(km * 1000), pace: easyMid, lo: P.easyFast, hi: P.easySlow }; },
+      workD: function (m, pace, tol) { tol = tol || 0.015; return { kind: 'work', dist: Math.round(m), pace: pace, lo: pace * (1 - tol), hi: pace * (1 + tol) }; },
+      workT: function (s, pace, tol) { tol = tol || 0.015; return { kind: 'work', dur: Math.round(s), pace: pace, lo: pace * (1 - tol), hi: pace * (1 + tol) }; },
+      recD: function (m) { return { kind: 'recover', dist: Math.round(m), pace: P.easySlow * 1.08, lo: P.easySlow * 0.95, hi: P.easySlow * 1.25 }; },
+      recT: function (s) { return { kind: 'recover', dur: Math.round(s), pace: P.easySlow * 1.08, lo: P.easySlow * 0.95, hi: P.easySlow * 1.25 }; },
+      rep: function (n, st) { return { kind: 'repeat', times: n, steps: st }; }
+    };
+  }
+
+  /* kwaliteitstrainingen; sc = schaalfactor voor aantal herhalingen */
+  function qFartlek(S, P, p, sc) {
+    var reps = Math.max(3, Math.round((5 + p * 5) * sc));
+    var st = [S.warm(2), S.rep(reps, [S.workT(90, P.T * 0.98), S.recT(90)]), S.cool(1.5)];
+    return { type: 'fartlek', title: 'Fartlek', steps: st };
+  }
+  function qTempo(S, P, p, sc, goal, parity) {
+    var G = GOALS[goal], min = Math.max(10, round5(lerp(15, G.tempoMax, p) * sc));
+    if (min >= 25 && parity) {
+      var each = Math.round(min / 3 / 1) , st = [S.warm(2), S.rep(3, [S.workT(each * 60, P.T), S.recT(120)]), S.cool(1.5)];
+      return { type: 'tempo', title: 'Drempelblokken', steps: st };
+    }
+    return { type: 'tempo', title: 'Tempoloop', steps: [S.warm(2), S.workT(min * 60, P.T), S.cool(1.5)] };
+  }
+  function qIntervals(S, P, p, sc, goal, phase, goalPace) {
+    var reps, st, title;
+    function R(a, b, lo, hi) { return clamp(Math.round((a + b * p) * sc), Math.min(lo, 2), hi); }
+    if (goal === '5k') {
+      if (phase === 'peak') { reps = R(6, 2, 4, 10); st = S.rep(reps, [S.workD(800, P.I * 0.99), S.recD(400)]); title = '800 m-herhalingen'; }
+      else { reps = R(4, 3, 3, 8); st = S.rep(reps, [S.workD(1000, P.I), S.recD(400)]); title = '1000 m-intervallen'; }
+    } else if (goal === '10k') {
+      if (phase === 'peak') { reps = R(3, 2, 3, 6); st = S.rep(reps, [S.workD(1600, P.p10k), S.recD(400)]); title = '1600 m @ 10 km-tempo'; }
+      else { reps = R(4, 2, 3, 7); st = S.rep(reps, [S.workD(1000, P.I), S.recD(400)]); title = '1000 m-intervallen'; }
+    } else if (goal === 'half') {
+      if (phase === 'peak') { reps = R(2, 1, 2, 4); st = S.rep(reps, [S.workD(3000, goalPace), S.recD(600)]); title = '3 km @ wedstrijdtempo'; }
+      else { reps = R(3, 3, 3, 6); st = S.rep(reps, [S.workD(1600, P.T), S.recD(400)]); title = 'Drempelintervallen 1600 m'; }
+    } else {
+      if (phase === 'peak') { reps = R(2, 1, 2, 3); st = S.rep(reps, [S.workD(5000, goalPace), S.recD(1000)]); title = '5 km @ marathontempo'; }
+      else { reps = R(3, 2, 3, 5); st = S.rep(reps, [S.workD(2000, P.T), S.recD(400)]); title = 'Drempelintervallen 2 km'; }
+    }
+    return { type: 'intervals', title: title, steps: [S.warm(2), st, S.cool(1.5)] };
+  }
+  function easyRun(S, P, km, strides) {
+    if (strides) {
+      return { type: 'easy', title: 'Rustige duurloop + versnellingen', steps: [S.easy(Math.max(2, km - 0.3)), S.rep(6, [S.workT(20, P.p5k * 0.95, 0.05), S.recT(40)])] };
+    }
+    return { type: 'easy', title: 'Rustige duurloop', steps: [S.easy(km)] };
+  }
+  function longRun(S, P, km, goal, phase, goalPace, withPace) {
+    if (withPace && (goal === 'half' || goal === 'marathon') && km >= 14) {
+      var fast = goal === 'marathon' ? Math.min(14, Math.round(km * 0.42)) : Math.min(6, Math.round(km * 0.3));
+      return { type: 'long', title: 'Lange duurloop met wedstrijdtempo', steps: [S.easy(km - fast), S.workD(fast * 1000, goalPace, 0.02)] };
+    }
+    return { type: 'long', title: 'Lange duurloop', steps: [S.easy(km)] };
+  }
+
+  /* kiest de dagen: lange loop op longDay, kwaliteit zo ver mogelijk daarvan en niet naast elkaar */
+  function placeRoles(days, longDay, numQ) {
+    var roles = {}; days.forEach(function (d) { roles[d] = 'E'; });
+    if (days.indexOf(longDay) < 0) longDay = days[days.length - 1];
+    roles[longDay] = 'L';
+    var circ = function (a, b) { var x = Math.abs(a - b); return Math.min(x, 7 - x); };
+    var cand = days.filter(function (d) { return d !== longDay; });
+    cand.sort(function (a, b) { return circ(b, longDay) - circ(a, longDay) || a - b; });
+    var chosen = [];
+    cand.forEach(function (d) {
+      if (chosen.length >= numQ) return;
+      if (circ(d, longDay) < 2 && cand.some(function (x) { return circ(x, longDay) >= 2 && chosen.indexOf(x) < 0; })) return;
+      if (chosen.some(function (c) { return circ(c, d) < 2; }) && cand.length - chosen.length > 1) {
+        // liever niet naast elkaar; probeer eerst anderen
+        var alt = cand.filter(function (x) { return chosen.indexOf(x) < 0 && x !== d && chosen.every(function (c) { return circ(c, x) >= 2; }); });
+        if (alt.length) return;
+      }
+      chosen.push(d);
+    });
+    cand.forEach(function (d) { if (chosen.length < numQ && chosen.indexOf(d) < 0) chosen.push(d); });
+    chosen.sort(function (a, b) { return a - b; });
+    chosen.forEach(function (d, i) { roles[d] = i === 0 ? 'Q1' : 'Q2'; });
+    return roles;
+  }
+
+  /* ---------- schema bouwen ---------- */
+  function buildPlan(spec, fitness, todayStr, opts) {
+    opts = opts || {};
+    var G = GOALS[spec.goal];
+    if (!G) throw new Error('Onbekend doel');
+    var today = parseYmd(todayStr), raceD = parseYmd(spec.raceDate);
+    if (raceD < today) throw new Error('De wedstrijddatum ligt in het verleden.');
+    var warnings = [];
+    var startMon = opts.startMon ? parseYmd(opts.startMon) : mondayOf(today);
+    var raceMon = mondayOf(raceD);
+    var W = Math.round(dayDiff(startMon, raceMon) / 7) + 1;
+    if (W > 20 && !opts.startMon) {
+      startMon = addDays(raceMon, -19 * 7); W = 20;
+      warnings.push('De wedstrijd ligt ver weg. Het schema start pas op ' + ymd(startMon) + '; tot die tijd kun je rustig je basis opbouwen.');
+    }
+    var vdot = fitness.vdot || 35;
+    var P = pacesFor(vdot), S = Steps(P);
+    var days = spec.days.slice().sort(function (a, b) { return a - b; }), n = days.length;
+    var longDay = days.indexOf(spec.longDay) >= 0 ? spec.longDay : days[days.length - 1];
+    var dayF = n <= 3 ? 0.75 : n === 4 ? 0.9 : 1;
+    var cap = G.peakCap * dayF;
+    var v0 = Math.max(spec.startVol || 0, 8);
+
+    var pred = predictTime(vdot, G.dist), predPace = pred / (G.dist / 1000);
+    var goalPace = spec.goalTime ? spec.goalTime / (G.dist / 1000) : predPace;
+    var trainPace = Math.max(goalPace, predPace * 0.97); // oefenwerk nooit verder dan 3% boven wat je data voorspellen
+    if (spec.goalTime && spec.goalTime < pred * 0.95) {
+      warnings.push('Je doeltijd (' + fmtTime(spec.goalTime) + ') is ruim sneller dan wat je huidige data voorspellen (' + fmtTime(pred) + '). De wedstrijdtempo-trainingen zijn begrensd op 3% sneller dan voorspeld. Zie het doel als ambitieus; het schema stelt tempo\'s bij als je sneller blijkt te worden.');
+    }
+    if (!fitness.vdot) warnings.push('Er is nog geen recente inspanning gevonden; de tempo\'s zijn een voorzichtige schatting. Upload loopdata of vul een recente wedstrijdtijd in.');
+    if (W < G.wkMin) warnings.push('Met ' + W + ' weken is dit krap voor een ' + G.label + ' (aanbevolen: minimaal ' + G.wkMin + '). Verwacht een voorzichtige opbouw.');
+
+    var taperW = Math.min(G.taper, W), B = W - taperW;
+    var isRec = function (b) { return B >= 5 && (b + 1) % 4 === 0 && b < B - 1; };
+    var nonRec = []; for (var b0 = 0; b0 < B; b0++) if (!isRec(b0)) nonRec.push(b0);
+    var N = nonRec.length;
+    var reachable = v0 * Math.pow(1.075, Math.max(0, N - 1));
+    var peak = Math.max(v0, Math.min(cap, reachable));
+    if (B > 0 && peak < G.minPeak * dayF * 0.9) {
+      warnings.push('Binnen veilige opbouw (max. ~7,5% per week) kom je uit op ongeveer ' + Math.round(peak) + ' km per week. Voor een ' + G.label + ' is ' + Math.round(G.minPeak * dayF) + '+ km ideaal. Kies een ruimer doel of een latere wedstrijd als je vooral op tijd wilt finishen.');
+    }
+    var vols = [], last = v0;
+    for (var b = 0; b < B; b++) {
+      if (isRec(b)) vols[b] = last * 0.78;
+      else { var j = nonRec.indexOf(b); last = N > 1 ? v0 + (peak - v0) * j / (N - 1) : v0; vols[b] = last; }
+    }
+    var peakVol = Math.max.apply(null, vols.concat([v0]));
+    var tf = TAPER[spec.goal].slice(0, taperW);
+    for (var k = 0; k < taperW; k++) vols[B + k] = peakVol * tf[k];
+
+    var peakW = B >= 6 ? Math.round(B * 0.2) : (B >= 4 ? 1 : 0), midW = Math.round(B * 0.4), baseW = B - peakW - midW;
+    if (baseW < 1 && B > 0) { baseW = 1; midW = Math.max(0, B - peakW - 1); }
+    var phaseOf = function (b) { return b < baseW ? 'base' : b < baseW + midW ? 'build' : 'peak'; };
+
+    var LP = G.longPeak * (n <= 3 ? 0.92 : 1);
+    var startLong = clamp(spec.startLong || v0 * 0.35, 4, LP);
+    var lts = [];
+    for (var b3 = 0; b3 < B; b3++) {
+      if (isRec(b3)) lts[b3] = (lts[b3 - 1] || startLong) * 0.75;
+      else { var jj = nonRec.indexOf(b3); lts[b3] = N > 1 ? startLong + (LP - startLong) * jj / (N - 1) : startLong; }
+    }
+    var peakLong = Math.max.apply(null, lts.concat([startLong]));
+    for (var k3 = 0; k3 < taperW; k3++) lts[B + k3] = peakLong * tf[k3];
+    var curIdx = opts.curIdx || 0, scale = opts.scale || 1;
+    var weeks = [];
+    for (var wi = 0; wi < W; wi++) {
+      var mon = addDays(startMon, wi * 7), kind, phase, vol = vols[wi], j2 = nonRec.indexOf(wi);
+      var p = N > 1 ? Math.max(0, j2 < 0 ? nonRec.indexOf(wi - 1) : j2) / (N - 1) : 0;
+      if (wi < B) { kind = isRec(wi) ? 'recovery' : 'build'; phase = phaseOf(wi); }
+      else { kind = wi === W - 1 ? 'race' : 'taper'; phase = 'taper'; }
+      if (wi >= curIdx && scale !== 1) vol *= scale;
+      var wk = { idx: wi, start: ymd(mon), kind: kind, phase: phase, targetKm: Math.round(vol * 10) / 10, workouts: [] };
+      var parity = wi % 2 === 0;
+      if (kind === 'race') wk.workouts = raceWeek(mon, raceD, days, vol, S, P, G, spec, goalPace, predPace);
+      else wk.workouts = genWeek(mon, days, longDay, n, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi]);
+      wk.workouts.forEach(function (w) {
+        w.km = Math.round(stepsKm(w.steps, (P.easySlow + P.easyFast) / 2) * 10) / 10;
+        w.desc = describe(w.steps);
+      });
+      // alles vóór vandaag in de eerste week weglaten
+      wk.workouts = wk.workouts.filter(function (w) { return !(wi === 0 && !opts.keepPast && parseYmd(w.date) < today); });
+      wk.plannedKm = Math.round(wk.workouts.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10;
+      weeks.push(wk);
+    }
+    var maxLong = 0; weeks.forEach(function (w) { w.workouts.forEach(function (x) { if (x.type === 'long' && x.km > maxLong) maxLong = x.km; }); });
+    if ((spec.goal === 'half' || spec.goal === 'marathon') && maxLong < G.longPeak * 0.8) {
+      warnings.push('Je langste duurloop in dit schema wordt ' + fmtKm(maxLong) + ' km. Voor een ' + G.label + ' is ' + G.longPeak + ' km ideaal. Dat vraagt meer weekvolume of meer weken.');
+    }
+    return {
+      version: 1, spec: spec, created: todayStr, startMon: ymd(startMon), raceDate: spec.raceDate, goalLabel: G.label,
+      vdot: vdot, assumedVdot: !fitness.vdot, paces: P, predicted: pred, goalPace: goalPace,
+      weeks: weeks, warnings: warnings, log: opts.log || []
+    };
+  }
+
+  function genWeek(mon, days, longDay, n, kind, phase, V, p, parity, S, P, G, spec, goalPace, v0, wi, longTarget) {
+    var numQ = kind === 'recovery' ? 1 : kind === 'taper' ? 1 : (phase === 'base' ? 1 : (n <= 3 ? 1 : n === 4 ? (v0 < 30 ? 1 : 2) : 2));
+    var roles = placeRoles(days, longDay, numQ);
+    var sc = kind === 'recovery' ? 0.6 : kind === 'taper' ? 0.6 : 1;
+    var out = [], qKm = 0, qWork = {}, goal = spec.goal;
+    var qDays = days.filter(function (d) { return /^Q/.test(roles[d]); });
+    qDays.forEach(function (d, qi) {
+      var build = function (s) {
+        if (kind === 'recovery') return qFartlek(S, P, p, s);
+        if (kind === 'taper') return qTempo(S, P, p, s, goal, false);
+        if (phase === 'base') return qFartlek(S, P, p, s);
+        if (numQ === 2) return qi === 0 ? qIntervals(S, P, p, s, goal, phase, goalPace) : qTempo(S, P, p, s, goal, parity);
+        if (phase === 'peak' || kind === 'taper') return qIntervals(S, P, p, s, goal, kind === 'taper' ? 'peak' : phase, goalPace);
+        return parity ? qTempo(S, P, p, s, goal, parity) : qIntervals(S, P, p, s, goal, phase, goalPace);
+      };
+      var s = sc, q = build(s), km = stepsKm(q.steps);
+      var capQ = (numQ === 2 ? 0.24 : 0.38) * V;
+      for (var it = 0; it < 10 && km > capQ; it++) { s *= 0.85; q = build(s); km = stepsKm(q.steps); }
+      qWork[d] = q; qKm += km;
+    });
+    var longKm = longTarget ? Math.min(G.longCap, Math.max(4, Math.min(longTarget, V * (n <= 3 ? 0.55 : 0.5)))) : Math.min(G.longCap, Math.max(4, V * (G.longFrac + (n <= 3 ? 0.05 : 0))));
+    longKm = longKm >= 15 ? Math.round(longKm) : roundHalf(longKm);
+    var easyDays = days.filter(function (d) { return roles[d] === 'E'; });
+    var rem = V - longKm - qKm;
+    var keepN = Math.max(0, Math.min(easyDays.length, Math.floor(rem / 3)));
+    var dropped = {};
+    easyDays.slice(keepN).forEach(function (d) { dropped[d] = true; });
+    easyDays = easyDays.slice(0, keepN);
+    var per = easyDays.length ? clamp(rem / easyDays.length, 3, Math.max(6, longKm * 0.75)) : 0;
+    per = roundHalf(per);
+    var stridesLeft = phase === 'peak' || kind === 'taper' ? 1 : 2, easyIdx = 0;
+    days.forEach(function (d) {
+      if (dropped[d]) return;
+      var date = ymd(addDays(mon, d)), w;
+      if (roles[d] === 'L') {
+        var withPace = kind === 'build' && phase === 'peak' && (wi % 2 === 0);
+        w = longRun(S, P, longKm, goal, phase, goalPace, withPace);
+      } else if (roles[d] === 'E') {
+        w = easyRun(S, P, per, kind !== 'recovery' && easyIdx < stridesLeft && phase !== 'base' ? true : (phase === 'base' && easyIdx < 2 && kind !== 'recovery'));
+        easyIdx++;
+      } else w = qWork[d];
+      w.date = date; w.dow = d; w.id = 'w' + date;
+      out.push(w);
+    });
+    return out;
+  }
+
+  function raceWeek(mon, raceD, days, V, S, P, G, spec, goalPace, predPace) {
+    var out = [], raceDate = ymd(raceD);
+    var avail = days.map(function (d) { return { d: d, date: addDays(mon, d) }; })
+      .filter(function (x) { return dayDiff(x.date, raceD) >= 2; });
+    var per = avail.length ? clamp(roundHalf(V * 0.7 / avail.length), 3, 8) : 0;
+    avail.forEach(function (x, i) {
+      var left = dayDiff(x.date, raceD), w;
+      if (left === 2 || i === avail.length - 1) {
+        w = easyRun(S, P, Math.min(per, 5), true); w.title = 'Rustig + versnellingen';
+      } else if (i === 0 && left >= 4 && (spec.goal === '5k' || spec.goal === '10k')) {
+        w = { type: 'intervals', title: 'Wedstrijdtempo-opener', steps: [S.warm(2), S.rep(3, [S.workD(1000, Math.max(goalPace, predPace * 0.97)), S.recD(400)]), S.cool(1.5)] };
+      } else w = easyRun(S, P, per, false);
+      w.date = ymd(x.date); w.dow = x.d; w.id = 'w' + w.date; out.push(w);
+    });
+    var race = { type: 'race', title: 'Wedstrijd: ' + G.label, steps: [S.workD(G.dist, goalPace, 0.01)], date: raceDate, dow: (raceD.getDay() + 6) % 7 };
+    race.id = 'w' + raceDate; out.push(race);
+    return out;
+  }
+
+  /* ---------- plan koppelen aan echte activiteiten ---------- */
+  function annotate(plan, acts, todayStr) {
+    var byDay = {};
+    acts.forEach(function (a) { if (!isRun(a)) return; var k = actYmd(a); (byDay[k] = byDay[k] || []).push(a); });
+    var today = parseYmd(todayStr);
+    var weeks = plan.weeks.map(function (wk) {
+      var doneKm = 0, mon = parseYmd(wk.start), actualKm = 0;
+      var created = plan.created ? parseYmd(plan.created) : null;
+      for (var i = 0; i < 7; i++) { var dayI = addDays(mon, i); if (created && dayI < created) continue; (byDay[ymd(dayI)] || []).forEach(function (a) { actualKm += a.dist / 1000; }); }
+      var ws = wk.workouts.map(function (w) {
+        var list = byDay[w.date] || [], km = list.reduce(function (t, a) { return t + a.dist / 1000; }, 0);
+        var dur = list.reduce(function (t, a) { return t + a.dur; }, 0);
+        var hrs = list.filter(function (a) { return a.avgHr > 0; });
+        var st;
+        var d = parseYmd(w.date), diff = dayDiff(today, d);
+        if (list.length && km >= w.km * 0.6) st = 'done'; else if (list.length) st = 'partial';
+        else if (diff < 0) st = 'missed'; else if (diff === 0) st = 'today'; else st = 'upcoming';
+        var out = {}; for (var key in w) out[key] = w[key];
+        out.state = st;
+        out.actual = list.length ? { km: km, dur: dur, pace: km > 0 ? dur / km : null, hr: hrs.length ? Math.round(hrs.reduce(function (t, a) { return t + a.avgHr; }, 0) / hrs.length) : 0 } : null;
+        return out;
+      });
+      return Object.assign({}, wk, { workouts: ws, actualKm: actualKm });
+    });
+    return Object.assign({}, plan, { weeks: weeks });
+  }
+  function currentWeekIdx(plan, todayStr) {
+    var t = parseYmd(todayStr), idx = 0;
+    plan.weeks.forEach(function (w) { if (parseYmd(w.start) <= t) idx = w.idx; });
+    return idx;
+  }
+
+  /* ---------- schema bijstellen op basis van wat je werkelijk deed ---------- */
+  function adaptPlan(plan, acts, profile, todayStr) {
+    var changes = [], today = parseYmd(todayStr);
+    if (today > parseYmd(plan.raceDate)) return { plan: plan, changes: [], finished: true };
+    var cur = currentWeekIdx(plan, todayStr);
+    var lastRun = 0; acts.forEach(function (a) { if (isRun(a) && a.start > lastRun) lastRun = a.start; });
+    if (!lastRun || dayDiff(new Date(lastRun * 1000), today) > 10) {
+      return { plan: plan, changes: [], unchanged: true, stale: true };
+    }
+    var ann = annotate(plan, acts, todayStr);
+    // 1. uitvoering van de afgelopen week(en)
+    var ratios = [];
+    for (var i = Math.max(0, cur - 2); i < cur; i++) {
+      var w = ann.weeks[i];
+      if (w && w.plannedKm >= 10) ratios.push({ r: w.actualKm / w.plannedKm, a: w.actualKm, p: w.plannedKm });
+    }
+    var scale = 1, r = null;
+    if (ratios.length) {
+      var lastR = ratios[ratios.length - 1].r;
+      r = ratios.reduce(function (t, x) { return t + x.r; }, 0) / ratios.length;
+      if (lastR < 0.8 && r < 0.85) {
+        scale = clamp(0.5 + r * 0.5, 0.75, 1);
+        changes.push('Je liep gemiddeld ' + Math.round(r * 100) + '% van het geplande volume. De volgende weken zijn ' + Math.round((1 - scale) * 100) + '% lichter, zodat de opbouw haalbaar blijft.');
+      } else if (lastR > 1.2) {
+        changes.push('Je liep vorige week ' + Math.round(lastR * 100) + '% van het plan. Ik verhoog niets extra: meer is niet automatisch beter. Houd je aan de rustige dagen.');
+      }
+    }
+    // 2. belasting
+    var lr = loadRatio(acts, profile, todayStr);
+    if (lr.ratio && lr.ratio > 1.5 && scale === 1) {
+      scale = 0.88; changes.push('Je belasting van de laatste 7 dagen is ' + lr.ratio.toFixed(1).replace('.', ',') + '× je 4-wekengemiddelde (blessurerisico). Deze week en de volgende zijn 12% lichter.');
+    }
+    // 3. fitheid
+    var fit = estimateFitness(acts, profile, todayStr, 42), newV = plan.vdot;
+    if (fit.vdot && Math.abs(fit.vdot - plan.vdot) >= 0.3) {
+      newV = clamp(fit.vdot, plan.vdot - 1, plan.vdot + 1);
+      newV = Math.round(newV * 10) / 10;
+      changes.push('Je fitheid (VDOT) is ' + (newV > plan.vdot ? 'gestegen' : 'gedaald') + ' van ' + plan.vdot.toString().replace('.', ',') + ' naar ' + newV.toString().replace('.', ',') + '. Tempo\'s in het schema zijn aangepast.');
+    }
+    if (!changes.length) return { plan: plan, changes: [], unchanged: true };
+    var spec = plan.spec;
+    var fresh = buildPlan(spec, { vdot: newV }, todayStr, { startMon: plan.startMon, curIdx: cur, scale: scale, keepPast: true, log: plan.log });
+    // voorbije weken en voorbije dagen van de huidige week blijven zoals ze waren
+    fresh.weeks = fresh.weeks.map(function (wk, idx) {
+      if (idx < cur) return plan.weeks[idx];
+      if (idx === cur) {
+        var keep = plan.weeks[idx].workouts.filter(function (w) { return parseYmd(w.date) < today; });
+        var newer = wk.workouts.filter(function (w) { return parseYmd(w.date) >= today; });
+        var all = keep.concat(newer);
+        return Object.assign({}, wk, { workouts: all, plannedKm: Math.round(all.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10 });
+      }
+      return wk;
+    });
+    fresh.created = plan.created; fresh.warnings = plan.warnings;
+    fresh.log = (plan.log || []).concat([{ date: todayStr, notes: changes }]);
+    return { plan: fresh, changes: changes };
+  }
+
+  /* ---------- export: .ics ---------- */
+  function icsEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+  function fold(line) {
+    var out = [], bytes = 0, cur = '';
+    for (var ch of line) {
+      var b = unescape(encodeURIComponent(ch)).length;
+      if (bytes + b > 73) { out.push(cur); cur = ' '; bytes = 1; }
+      cur += ch; bytes += b;
+    }
+    out.push(cur); return out.join('\r\n');
+  }
+  function exportIcs(plan, name) {
+    var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StokvisRunning//NL', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEscape(name || ('Trainingsschema ' + plan.goalLabel))];
+    var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    plan.weeks.forEach(function (wk) {
+      wk.workouts.forEach(function (w) {
+        var d = parseYmd(w.date), nxt = addDays(d, 1);
+        var ds = w.date.replace(/-/g, ''), de = ymd(nxt).replace(/-/g, '');
+        var pace = w.type === 'race' ? '' : '';
+        L.push('BEGIN:VEVENT', 'UID:' + w.id + '-' + plan.raceDate + '@stokvisrunning', 'DTSTAMP:' + stamp,
+          'DTSTART;VALUE=DATE:' + ds, 'DTEND;VALUE=DATE:' + de, 'TRANSP:TRANSPARENT',
+          fold('SUMMARY:' + icsEscape(w.title + ' · ' + fmtKm(w.km) + ' km')),
+          fold('DESCRIPTION:' + icsEscape(w.desc + pace)), 'END:VEVENT');
+      });
+    });
+    L.push('END:VCALENDAR');
+    return L.join('\r\n') + '\r\n';
+  }
+
+  /* ---------- export: Garmin-workout (.fit) ---------- */
+  var CRC_T = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
+  function crcByte(crc, byte) {
+    var tmp = CRC_T[crc & 0xF]; crc = (crc >> 4) & 0x0FFF; crc = crc ^ tmp ^ CRC_T[byte & 0xF];
+    tmp = CRC_T[crc & 0xF]; crc = (crc >> 4) & 0x0FFF; crc = crc ^ tmp ^ CRC_T[(byte >> 4) & 0xF]; return crc;
+  }
+  function crc16(bytes) { if (CORE) return CORE.crc16(bytes); var c = 0; for (var i = 0; i < bytes.length; i++) c = crcByte(c, bytes[i]); return c; }
+
+  function fitWorkout(w, plan) {
+    var body = [];
+    function u8(v) { body.push(v & 0xFF); }
+    function u16(v) { body.push(v & 0xFF, (v >> 8) & 0xFF); }
+    function u32(v) { v = v >>> 0; body.push(v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF); }
+    function str(s, size) { s = String(s).replace(/[^\x20-\x7E]/g, '').slice(0, size - 1); for (var i = 0; i < size; i++) u8(i < s.length ? s.charCodeAt(i) : 0); }
+    function def(local, gmn, fields) {
+      u8(0x40 | local); u8(0); u8(0); u16(gmn); u8(fields.length);
+      fields.forEach(function (f) { u8(f[0]); u8(f[1]); u8(f[2]); });
+    }
+    // flatten
+    var flat = [];
+    (function walk(steps) {
+      steps.forEach(function (s) {
+        if (s.kind === 'repeat') {
+          var first = flat.length; walk(s.steps);
+          flat.push({ repeat: true, from: first, times: s.times });
+        } else flat.push(s);
+      });
+    })(w.steps);
+    var created = Math.round(Date.now() / 1000) - 631065600;
+    // file_id
+    def(0, 0, [[0, 1, 0x00], [1, 2, 0x84], [2, 2, 0x84], [3, 4, 0x8C], [4, 4, 0x86]]);
+    u8(0); u8(5); u16(255); u16(0); u32(1); u32(created);
+    // workout
+    var wname = (w.title + ' ' + w.date).slice(0, 15);
+    def(1, 26, [[4, 1, 0x00], [6, 2, 0x84], [8, 16, 0x07]]);
+    u8(1); u8(1); u16(flat.length); str(wname, 16);
+    // workout_step
+    def(2, 27, [[254, 2, 0x84], [0, 16, 0x07], [1, 1, 0x00], [2, 4, 0x86], [3, 1, 0x00], [4, 4, 0x86], [5, 4, 0x86], [6, 4, 0x86], [7, 1, 0x00]]);
+    var intensity = { warmup: 2, cooldown: 3, recover: 4, work: 0, easy: 0 };
+    var inRep = {};
+    flat.forEach(function (s, i) { if (s.repeat) for (var k = s.from; k < i; k++) inRep[k] = true; });
+    flat.forEach(function (s, i) {
+      u8(0x02); u16(i);
+      if (s.repeat) {
+        str('', 16); u8(6); u32(s.from); u8(2); u32(s.times); u32(0); u32(0); u8(0);
+      } else {
+        var name = { warmup: 'Inlopen', cooldown: 'Uitlopen', recover: 'Herstel', easy: 'Rustig', work: 'Tempo' }[s.kind] || 'Stap';
+        str(name, 16);
+        if (s.dist) { u8(1); u32(Math.round(s.dist * 100)); } else { u8(0); u32(Math.round(s.dur * 1000)); }
+        // snelheidsdoel: custom low = langzaamste, high = snelste (m/s * 1000)
+        u8(0); u32(0); u32(Math.round(1000000 / s.hi)); u32(Math.round(1000000 / s.lo));
+        u8(s.kind === 'work' && inRep[i] ? 5 : intensity[s.kind] || 0);
+      }
+    });
+    var data = body;
+    var hdr = [14, 0x20]; hdr.push(2132 & 0xFF, (2132 >> 8) & 0xFF);
+    var n = data.length; hdr.push(n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF);
+    hdr.push(0x2E, 0x46, 0x49, 0x54);
+    var hc = crc16(hdr); hdr.push(hc & 0xFF, (hc >> 8) & 0xFF);
+    var all = hdr.concat(data); var fc = crc16(all); all.push(fc & 0xFF, (fc >> 8) & 0xFF);
+    return new Uint8Array(all);
+  }
+  function fitFileName(w) {
+    return w.date.replace(/-/g, '') + '_' + w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) + '.fit';
+  }
+
+  var api = {
+    ymd: ymd, parseYmd: parseYmd, addDays: addDays, mondayOf: mondayOf, dayDiff: dayDiff, actYmd: actYmd,
+    fmtKm: fmtKm, fmtPace: fmtPace, fmtTime: fmtTime, fmtDur: fmtDur, DOW: DOW,
+    vdotFrom: vdotFrom, predictTime: predictTime, pacesFor: pacesFor, predictions: predictions,
+    estimateFitness: estimateFitness, estimateMaxHr: estimateMaxHr, loadOf: loadOf, weeklySeries: weeklySeries,
+    loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
+    GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
+    stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles,
+    useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
