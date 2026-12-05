@@ -102,7 +102,7 @@
   /* ---------- importeren ---------- */
   async function importFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []); if (!files.length) return;
-    var found = [], errors = [], ignored = 0, seen = 0;
+    var found = [], errors = [], ignored = 0, seen = 0, restored = null;
     S.busy = 'Bestanden lezen…'; render();
     async function handle(name, getBuf, getText, depth) {
       var low = name.toLowerCase(), short = name.split('/').pop();
@@ -111,6 +111,12 @@
         else if (/\.tcx$/.test(low)) found = found.concat(F.parseTcx(await getText()));
         else if (/\.gpx$/.test(low)) found = found.concat(F.parseGpx(await getText()));
         else if (/\.csv$/.test(low)) found = found.concat(F.parseCsv(await getText()));
+        else if (/\.json$/.test(low) && depth === 0) {
+          var j = JSON.parse(await getText());
+          if (!j || (!j.acts && !j.plan && !j.profile)) throw new Error('geen StokvisRunning-back-up');
+          restored = { profile: j.profile || null, plan: j.plan || null };
+          found = found.concat((j.acts || []).filter(function (x) { return x && x.start && x.dist; }));
+        }
         else if (/\.zip$/.test(low) && depth < 3) {
           if (!window.JSZip) throw new Error('zip-lezer niet geladen');
           var z = await window.JSZip.loadAsync(await getBuf());
@@ -130,11 +136,17 @@
       var f = files[k];
       await handle(f.name, function () { return f.arrayBuffer(); }, function () { return f.text(); }, 0);
     }
+    if (restored) {
+      if (restored.profile) S.profile = Object.assign(S.profile, restored.profile);
+      if (restored.plan) { S.plan = restored.plan; S.notes = []; }
+      await persist({ profile: true, plan: true });
+    }
     var runs = found.filter(function (a) { return a.sport === 'run'; }), other = found.length - runs.length;
     var res = mergeActs(runs);
     S.importLog = { files: files.length, added: res.added, dups: res.dups, upgraded: res.upgraded, other: other, ignored: ignored, errors: errors.slice(0, 8), moreErrors: Math.max(0, errors.length - 8) };
-    S.busy = ''; S.notes = [];
+    S.busy = ''; if (!restored) S.notes = [];
     await persist({ months: res.months });
+    if (restored) toast('Back-up teruggezet' + (restored.plan ? ' met je schema' : '') + '.');
     if (S.plan && res.added + res.upgraded > 0) {
       var r = E.adaptPlan(S.plan, S.acts, S.profile, today());
       if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); }
@@ -188,7 +200,7 @@
     await saveFile('stokvisrunning-workouts.zip', blob);
   }
   async function exportIcs() { await saveFile('stokvisrunning-schema.ics', E.exportIcs(S.plan)); }
-  async function exportBackup() { await saveFile('stokvisrunning-backup.json', JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); }
+  async function exportBackup() { await saveFile('stokvisrunning-backup.json', JSON.stringify({ app: 'stokvisrunning', v: 1, saved: new Date().toISOString(), profile: S.profile, plan: S.plan, acts: S.acts })); }
 
   /* ---------- schema maken / bijstellen ---------- */
   function autoStartVol() { return Math.round(E.recentAvgKm(S.acts, today(), 4) * 10) / 10; }
@@ -388,7 +400,7 @@
 
   function viewData() {
     var h = '<h1>Garmin-data</h1><p class="sub">Sleep je bestanden hierheen. Dubbele activiteiten worden herkend en overgeslagen.</p>';
-    h += '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Bestanden kiezen"><b>' + (S.busy ? '' : 'Kies bestanden of sleep ze hierheen') + '</b><div class="busy">' + esc(S.busy) + '</div><div class="muted small" style="margin-top:6px">.fit · .tcx · .gpx · Garmin Connect CSV · .zip (ook de volledige data-export)</div><input type="file" id="file" multiple accept=".fit,.tcx,.gpx,.csv,.zip" style="display:none"></div>';
+    h += '<div class="drop" id="drop" tabindex="0" role="button" aria-label="Bestanden kiezen"><b>' + (S.busy ? '' : 'Kies bestanden of sleep ze hierheen') + '</b><div class="busy">' + esc(S.busy) + '</div><div class="muted small" style="margin-top:6px">.fit · .tcx · .gpx · Garmin Connect CSV · .zip (ook de volledige data-export)</div><input type="file" id="file" multiple accept=".fit,.tcx,.gpx,.csv,.zip,.json" style="display:none"></div>';
     var L = S.importLog;
     if (L) {
       h += '<div class="notice ok"><b class="k">Import klaar</b>' + L.added + ' nieuwe run' + (L.added === 1 ? '' : 's') + ' toegevoegd' + (L.upgraded ? ', ' + L.upgraded + ' verrijkt met meer detail' : '') + (L.dups ? ', ' + L.dups + ' dubbel overgeslagen' : '') + (L.other ? ', ' + L.other + ' andere sport overgeslagen' : '') + (L.ignored ? ', ' + L.ignored + ' overige bestanden genegeerd' : '') + '.</div>';
