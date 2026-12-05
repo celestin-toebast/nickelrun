@@ -98,6 +98,15 @@ details.tbl summary{cursor:pointer;color:var(--text-2);font-size:12px;margin-top
 .empty{text-align:center;padding:40px 16px}
 .pace-t td:first-child{font-weight:650}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw;z-index:20;font-weight:600}
+@media (max-width:700px){
+.top-in{flex-wrap:nowrap;justify-content:space-between;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top))}
+.brand{font-size:17px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;grid-template-columns:repeat(4,1fr);gap:0;background:var(--surface);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));overflow:visible;flex:none}
+nav.tabs button{padding:10px 2px;text-align:center;font-size:13px;border-radius:10px;min-height:44px}
+nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accent)}
+.wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+}
 @media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
 </style>
 </head>
