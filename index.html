@@ -114,16 +114,25 @@ nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accen
 }
 @media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
 input,select,textarea{font-size:16px}
-/* kerstsfeer (1 dec t/m 6 jan, uit te zetten bij Instellingen) */
+/* sfeer: kerst (rood-groen) */
 body.xmas{--accent:#c8102e;--series-1:#c8102e;--long:#c8102e;--ok:#1d7a3b;--bg:#fbf8f3}
 @media (prefers-color-scheme:dark){body.xmas{--accent:#ff5a6e;--series-1:#ff5a6e;--long:#ff5a6e;--ok:#5bd17d;--bg:#101614}}
-body.xmas header.top{border-bottom:0;box-shadow:0 1px 0 var(--line)}
+body.xmas header.top,body.winter header.top{border-bottom:0;box-shadow:0 1px 0 var(--line)}
 body.xmas header.top::after{content:"";display:block;height:6px;background:radial-gradient(circle at 6px 3px,#c8102e 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 18px 3px,#1d7a3b 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 30px 3px,#e8b100 2.6px,transparent 3px) 0 0/36px 6px;animation:twinkle 2.4s steps(2) infinite}
 @keyframes twinkle{50%{filter:brightness(1.35) saturate(1.2)}}
-body.xmas .card{position:relative}
-body.xmas .xmas-hat{font-size:15px;margin-left:2px}
+/* sfeer: winter (wit en ijsblauw, klein warm accent) */
+body.winter{--accent:#2a7db8;--series-1:#2a7db8;--long:#2a7db8;--bg:#f3f7fb;--surface-2:#eaf1f7;--warm:#e0892c;--hill1:#ffffff;--hill2:#e3edf6;--snowcap:#ffffff;--snowline:#d3e1ee}
+@media (prefers-color-scheme:dark){body.winter{--accent:#6cb6ec;--series-1:#6cb6ec;--long:#6cb6ec;--bg:#0d141b;--surface-2:#1b2530;--warm:#f0a04b;--hill1:#2a3a4a;--hill2:#1f2c39;--snowcap:#dbe7f2;--snowline:#9fb3c6}}
+body.winter header.top::after{content:"";display:block;height:9px;background:radial-gradient(circle at 9px 0,var(--snowcap) 8px,transparent 8.5px) 0 0/18px 9px repeat-x;filter:drop-shadow(0 1px 0 var(--snowline))}
+#beheer{scroll-margin-top:80px}
+#hills{position:fixed;left:0;right:0;bottom:0;width:100%;height:70px;z-index:0;pointer-events:none}
+main.wrap{position:relative;z-index:1}
+body.xmas .xmas-hat,body.winter .xmas-hat{font-size:15px;margin-left:2px}
 #snow{position:fixed;inset:0;pointer-events:none;z-index:4}
-.xmas-banner{background:linear-gradient(90deg,#1d7a3b,#c8102e);color:#fff;border-radius:14px;padding:12px 16px;margin:16px 0 0;font-weight:600}
+.xmas-banner{color:#fff;border-radius:14px;padding:12px 16px;margin:16px 0 0;font-weight:600}
+.xmas-banner.kerst{background:linear-gradient(90deg,#1d7a3b,#c8102e)}
+.xmas-banner.winter{background:linear-gradient(100deg,#5aa7dc,#2a7db8 60%,#1e5f91);box-shadow:inset -6px 0 0 var(--warm)}
+@media (max-width:700px){#hills{bottom:calc(58px + env(safe-area-inset-bottom));height:44px}}
 </style>
 </head>
 <body>

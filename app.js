@@ -312,8 +312,8 @@
     var r = E.adaptPlan(S.plan, S.acts, S.profile, today());
     if (r.finished) { toast('De wedstrijd is geweest. Maak een nieuw schema.'); return; }
     if (r.stale) { toast('Geen runs in de laatste 10 dagen gevonden. Upload eerst je recente activiteiten; zonder data pas ik niets aan.'); return; }
-    if (r.unchanged) { S.notes = ['Je zit op koers: geen aanpassingen nodig.']; render(); return; }
-    S.plan = r.plan; S.notes = r.changes; persist({ plan: true }); render();
+    if (r.unchanged) { S.notes = ['Je zit op koers: geen aanpassingen nodig.']; render(); toast(S.notes[0]); return; }
+    S.plan = r.plan; S.notes = r.changes; persist({ plan: true }); render(); toast('Schema bijgesteld: ' + r.changes.length + ' aanpassing' + (r.changes.length === 1 ? '' : 'en') + '. Zie Overzicht.');
   }
 
   /* ---------- schermen ---------- */
@@ -369,9 +369,17 @@
     'Adem, ontspan, loop. Je doet het geweldig.',
     'Succes! Na deze run ben je weer een stukje dichter bij je doel.'
   ];
-  /* ---------- kerstsfeer ---------- */
-  function xmasSeason() { var d = new Date(), m = d.getMonth(), day = d.getDate(); return m === 11 || (m === 0 && day <= 6); }
-  function xmasOn() { var off = null; try { off = localStorage.getItem('sr:xmas'); } catch (e) { /* geen opslag */ } return xmasSeason() && off !== 'off'; }
+  /* ---------- sfeer: winter (standaard, 1 dec t/m eind feb), kerst (1 dec t/m 6 jan) of uit ---------- */
+  function winterSeason() { var m = new Date().getMonth(); return m === 11 || m === 0 || m === 1; }
+  function kerstSeason() { var d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 6); }
+  function sfeerPref() {
+    var v = null, old = null; try { v = localStorage.getItem('sr:sfeer'); old = localStorage.getItem('sr:xmas'); } catch (e) { /* geen opslag */ }
+    if (v) return v;
+    return old === 'off' ? 'uit' : 'winter';
+  }
+  function sfeer() { var p = sfeerPref(); if (p === 'uit') return null; if (p === 'kerst' && kerstSeason()) return 'kerst'; return winterSeason() ? 'winter' : null; }
+  function xmasOn() { return sfeer() === 'kerst'; }
+  function xmasSeason() { return winterSeason(); }
   var XMAS_CHEER = [
     'Succes Nikki! Loop je warm voor de kerstdiner-kilometers. 🎄',
     'Zet hem op! Jij bent sneller dan een rendier vandaag. 🦌',
@@ -379,41 +387,62 @@
     'Hup Nikki! Elke kilometer is een cadeautje voor maart. 🎁',
     'Lekker lopen in de kou, je bent een kanjer! ❄️'
   ];
+  var WINTER_CHEER = [
+    'Succes Nikki! Frisse lucht, warme benen. ❄️',
+    'Zet hem op! Na deze run wacht er een warme chocomelk. ☕',
+    'Hup Nikki! Winterkilometers zijn goud waard in maart.',
+    'Lekker lopen in de kou, je bent een kanjer! 🧣',
+    'Succes! Muts op, handschoenen aan en gaan. ⛄'
+  ];
   var snowRun = null;
   function snow(on) {
-    var c = document.getElementById('snow');
-    if (!on || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { if (c) c.remove(); if (snowRun) cancelAnimationFrame(snowRun); snowRun = null; return; }
+    var c = document.getElementById('snow'), hills = document.getElementById('hills');
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (on === 'winter' && !hills) document.body.insertAdjacentHTML('beforeend', '<svg id="hills" aria-hidden="true" viewBox="0 0 1200 70" preserveAspectRatio="none"><path d="M0 70V38C120 14 240 12 360 30S600 60 760 36 1020 6 1200 28V70Z" fill="var(--hill2)"/><path d="M0 70V50C160 32 300 36 460 52S760 62 900 46 1100 40 1200 50V70Z" fill="var(--hill1)"/></svg>');
+    if (on !== 'winter' && hills) hills.remove();
+    if (!on || reduce) { if (c) c.remove(); if (snowRun) cancelAnimationFrame(snowRun); snowRun = null; return; }
     if (c) return;
     c = document.createElement('canvas'); c.id = 'snow'; c.setAttribute('aria-hidden', 'true'); document.body.appendChild(c);
     var ctx = c.getContext('2d'), W, H, dpr = Math.min(2, window.devicePixelRatio || 1), flakes = [];
     function size() { W = innerWidth; H = innerHeight; c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
     size(); addEventListener('resize', size);
-    var n = Math.round(Math.min(60, W / 18));
-    for (var i = 0; i < n; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.4, v: 0.3 + Math.random() * 0.8, p: Math.random() * 6.28 });
+    var n = Math.round(Math.min(70, W / 15));
+    for (var i = 0; i < n; i++) { var z = Math.random(); flakes.push({ x: Math.random() * W, y: Math.random() * H, z: z, r: 0.8 + z * 2.6, v: 0.25 + z * 0.9, p: Math.random() * 6.28 }); }
+    flakes.sort(function (a, b) { return a.z - b.z; });
     var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
     function tick() {
-      if (document.visibilityState === 'visible') {
-        ctx.clearRect(0, 0, W, H); ctx.fillStyle = dark ? 'rgba(255,255,255,.75)' : 'rgba(150,175,205,.55)';
-        flakes.forEach(function (f) { f.y += f.v; f.p += 0.01; f.x += Math.sin(f.p) * 0.35; if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; } ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill(); });
+      if (document.visibilityState === 'visible' && document.getElementById('snow')) {
+        ctx.clearRect(0, 0, W, H);
+        flakes.forEach(function (f) {
+          f.y += f.v; f.p += 0.008 + f.z * 0.01; f.x += Math.sin(f.p) * (0.2 + f.z * 0.4);
+          if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+          ctx.fillStyle = dark ? 'rgba(255,255,255,' + (0.25 + f.z * 0.6) + ')' : 'rgba(140,170,205,' + (0.2 + f.z * 0.5) + ')';
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+        });
       }
       snowRun = requestAnimationFrame(tick);
     }
     tick();
   }
-  function applyXmas() { var on = xmasOn(); document.body.classList.toggle('xmas', on); snow(on); }
+  function applyXmas() { var m = sfeer(); document.body.classList.toggle('xmas', m === 'kerst'); document.body.classList.toggle('winter', m === 'winter'); var c = document.getElementById('snow'); if (c) c.remove(); if (snowRun) cancelAnimationFrame(snowRun); snowRun = null; snow(m); }
   function xmasBanner() {
-    if (!xmasOn()) return '';
-    var d = new Date(), y = d.getFullYear(), xm = new Date(d.getMonth() === 0 ? y - 1 : y, 11, 25), days = Math.ceil((xm - new Date(y, d.getMonth(), d.getDate())) / 864e5);
-    var msg = days > 1 ? 'Nog ' + days + ' nachtjes slapen tot kerst! 🎄' : days === 1 ? 'Morgen is het kerst! 🎄' : days === 0 ? 'Vrolijk kerstfeest! 🎅' : d.getMonth() === 0 ? 'Gelukkig nieuwjaar! Op naar een mooi loopjaar. ✨' : 'Fijne feestdagen! ⛄';
-    return '<div class="xmas-banner">' + msg + (isNikki() ? ' Ho-ho-hup Nikki!' : '') + '</div>';
+    var m = sfeer(); if (!m) return '';
+    var d = new Date(), y = d.getFullYear(), mo = d.getMonth(), t0 = new Date(y, mo, d.getDate()), msg;
+    if (mo === 11 && d.getDate() < 25) { var days = Math.round((new Date(y, 11, 25) - t0) / 864e5); msg = days === 1 ? 'Morgen is het kerst! ' : 'Nog ' + days + ' nachtjes slapen tot kerst! '; msg += m === 'kerst' ? '🎄' : '❄️'; }
+    else if (mo === 11 && d.getDate() <= 26) msg = m === 'kerst' ? 'Vrolijk kerstfeest! 🎅' : 'Fijne kerstdagen! ❄️';
+    else if (mo === 11) msg = 'Fijne feestdagen en een sportief uiteinde! ✨';
+    else if (mo === 0 && d.getDate() <= 6) msg = 'Gelukkig nieuwjaar! Op naar een mooi loopjaar. ✨';
+    else if (S.plan && S.plan.raceDate > today()) { var dl = E.dayDiff(E.parseYmd(today()), E.parseYmd(S.plan.raceDate)); msg = 'Winterkilometers tellen dubbel: nog ' + dl + ' dagen tot je wedstrijd. ❄️'; }
+    else msg = 'Winterkilometers tellen dubbel. ❄️';
+    return '<div class="xmas-banner ' + m + '">' + msg + (isNikki() ? (m === 'kerst' ? ' Ho-ho-hup Nikki!' : ' Hup Nikki!') : '') + '</div>';
   }
 
   function isNikki() { return /^\s*nik+i/i.test(S.profile.name || ''); }
   function cheer(w) {
     if (!isNikki() || !w) return '';
     var h = 0; for (var i = 0; i < w.date.length; i++) h = (h * 31 + w.date.charCodeAt(i)) >>> 0;
-    var L = xmasOn() ? XMAS_CHEER.concat(CHEER) : CHEER;
-    return '<div class="notice ok" style="margin:8px 0 0"><b class="k">' + (xmasOn() ? '🎄' : '💛') + '</b>' + esc(L[h % L.length]) + ' <span class="muted">– Célestin</span></div>';
+    var m = sfeer(), L = m === 'kerst' ? XMAS_CHEER.concat(CHEER) : m === 'winter' ? WINTER_CHEER.concat(CHEER) : CHEER;
+    return '<div class="notice ok" style="margin:8px 0 0"><b class="k">' + (m === 'kerst' ? '🎄' : m === 'winter' ? '❄️' : '💛') + '</b>' + esc(L[h % L.length]) + ' <span class="muted">– Célestin</span></div>';
   }
   function maxHr() { if (S.profile.maxHr) return S.profile.maxHr; var m = E.estimateMaxHr(S.acts, { maxHr: null }); return m && m !== 190 ? m : null; }
   function scoreChip(a) {
@@ -620,32 +649,43 @@
     persist({ plan: true }); render();
     toast('Lange duurloop staat nu op ' + DOW_LONG[d] + '. De andere trainingen van die week zijn opnieuw ingedeeld; losse aanpassingen in die week vervallen.');
   }
+  function weekBlock(wk, cur) {
+    var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
+    var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
+    return '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>' + (isCur ? 'Deze week' : 'Week ' + (wk.idx + 1)) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</span></div>' +
+      '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
+      weekDaysRow(S.plan, wk, cur) + wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
+  }
   function viewSchema() {
     if (!S.plan) return viewPlanForm();
     var t = today(), plan = E.annotate(S.plan, S.acts, t), cur = E.currentWeekIdx(S.plan, t), P = plan.paces;
     var daysLeft = E.dayDiff(E.parseYmd(t), E.parseYmd(plan.raceDate));
-    var h = '<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
-      '<p class="sub">' + (daysLeft >= 0 ? 'Nog ' + daysLeft + ' dagen (' + Math.ceil(daysLeft / 7) + ' weken)' : 'De wedstrijd is geweest') + ' · VDOT ' + String(plan.vdot).replace('.', ',') + ' · voorspelde tijd ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p></div></div>';
-    plan.warnings.forEach(function (w) { h += '<div class="notice"><b class="k">Let op</b>' + esc(w) + '</div>'; });
+    var pill = function (k, v) { return '<span class="chip"><b>' + k + '</b> ' + v + '/km</span>'; };
+    var h = '<h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
+      '<p class="sub" style="margin-bottom:6px">' + (daysLeft >= 0 ? 'Nog ' + daysLeft + ' dagen (' + Math.ceil(daysLeft / 7) + ' weken)' : 'De wedstrijd is geweest') + ' · voorspelde tijd ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p>' +
+      '<div class="row" style="gap:6px;margin-bottom:12px">' + pill('Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)) + pill('Marathon', E.fmtPace(P.M)) + pill('Drempel', E.fmtPace(P.T)) + pill('Interval', E.fmtPace(P.I)) + '</div>';
     S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Bijgesteld</b>' + esc(n) + '</div>'; });
-    h += '<div class="card" style="margin:10px 0"><div class="row"><button class="btn primary" data-a="adapt">Pas schema aan op mijn data</button>' +
-      '<label class="f" style="flex-direction:row;align-items:center;gap:6px">Export voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
-      '<button class="btn primary" data-a="icu-send">Stuur naar Intervals.icu</button><button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
-      '<span style="flex:1"></span>' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema</button>') + '</div>' +
-      '<p class="muted small" style="margin:8px 0 0">Na elke upload past NickelRun het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
     h += periodCard();
-    h += '<div class="card" style="margin:10px 0"><div class="tag">Tempo\'s in dit schema</div><div class="tw"><table class="pace-t"><tbody><tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '</td><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '</td><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '</td><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '</td></tr></tbody></table></div></div>';
-    if (plan.log && plan.log.length) {
-      h += '<details class="card" style="margin:10px 0"><summary style="cursor:pointer;font-weight:650">Aanpassingen aan dit schema (' + plan.log.length + ')</summary>' + plan.log.slice().reverse().map(function (l) { return '<p class="small" style="margin:8px 0 0"><b>' + esc(fmtD(l.date, { day: 'numeric', month: 'long' })) + '</b><br>' + l.notes.map(esc).join('<br>') + '</p>'; }).join('') + '</details>';
-    }
-    plan.weeks.forEach(function (wk) {
-      var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
-      var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
-      h += '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>Week ' + (wk.idx + 1) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + (isCur ? ' · deze week' : '') + '</span></div>' +
-        '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
-        weekDaysRow(S.plan, wk, cur) + wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
-    });
+    var weeks = plan.weeks, past = weeks.filter(function (w) { return w.idx < cur; });
+    weeks.filter(function (w) { return w.idx >= cur; }).forEach(function (wk) { h += weekBlock(wk, cur); });
+    if (past.length) h += '<details class="card flat" style="margin:10px 0"><summary style="cursor:pointer;font-weight:650">Eerdere weken (' + past.length + ')</summary>' + past.slice().reverse().map(function (wk) { return weekBlock(wk, cur); }).join('') + '</details>';
+    h += '<div class="row" style="justify-content:center;margin:18px 0 0"><button class="btn" data-a="beheer">Schema beheren: bijwerken, versturen, exporteren</button></div>';
     return h;
+  }
+  function beheerCard() {
+    if (!S.plan) return '';
+    var plan = S.plan;
+    var h = '<div class="card" id="beheer" style="margin-top:14px"><h2>Schema beheren</h2>';
+    plan.warnings.forEach(function (w) { h += '<div class="notice"><b class="k">Let op</b>' + esc(w) + '</div>'; });
+    h += '<div class="row"><button class="btn primary" data-a="adapt">Pas schema aan op mijn data</button>' + (window.LCIcu && window.LCIcu.configured() ? '<button class="btn" data-a="icu-send">Stuur naar Intervals.icu</button>' : '') + '</div>' +
+      '<p class="muted small" style="margin:8px 0 12px">Na elke upload past NickelRun het schema vanzelf aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Wijzigingen gaan vanzelf naar Intervals.icu. VDOT nu: ' + String(plan.vdot).replace('.', ',') + '.</p>' +
+      '<div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Export voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
+      '<button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button></div>';
+    if (plan.log && plan.log.length) {
+      h += '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:650">Aanpassingen aan dit schema (' + plan.log.length + ')</summary>' + plan.log.slice().reverse().map(function (l) { return '<p class="small" style="margin:8px 0 0"><b>' + esc(fmtD(l.date, { day: 'numeric', month: 'long' })) + '</b><br>' + l.notes.map(esc).join('<br>') + '</p>'; }).join('') + '</details>';
+    }
+    h += '<div class="row" style="margin-top:12px">' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema maken</button>') + '</div>';
+    return h + '</div>';
   }
 
   function viewPlanForm() {
@@ -699,7 +739,11 @@
     h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : Store.kind === 'cloud' ? 'in je eigen account (alleen jij ziet het)' : 'alleen in deze browser. Open de app ingelogd in Claude om op te slaan in je account.') + '</p><div class="row">' +
       '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
       (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
-    if (xmasSeason()) h += '<div class="card" style="margin-top:14px"><h2>Kerstsfeer 🎄</h2><p class="muted small">Sneeuw, kerstkleuren en aftellen tot kerst, van 1 december tot en met 6 januari.</p><button class="btn" data-a="xmas">' + (xmasOn() ? 'Kerstsfeer uitzetten' : 'Kerstsfeer aanzetten') + '</button></div>';
+    if (winterSeason()) {
+      var sp = sfeerPref(), opt = function (v, l, dis) { return '<button type="button" data-a="sfeer" data-v="' + v + '" aria-pressed="' + (sp === v) + '"' + (dis ? ' disabled style="opacity:.4"' : '') + '>' + l + '</button>'; };
+      h += '<div class="card" style="margin-top:14px"><h2>Sfeer</h2><p class="muted small">Winter: wit en ijsblauw met zachte sneeuw, t/m eind februari. Kerst: rood-groen met lichtjes, t/m 6 januari.</p><div class="days">' + opt('winter', '❄️ Winter') + opt('kerst', '🎄 Kerst', !kerstSeason()) + opt('uit', 'Uit') + '</div></div>';
+    }
+    h += beheerCard();
     h += icuCard();
     h += calCard();
     return h;
@@ -708,8 +752,9 @@
   /* ---------- renderen ---------- */
   function renderChrome() {
     var br = document.querySelector('.brand'), hat = br && br.querySelector('.xmas-hat');
-    if (br && xmasOn() && !hat) br.insertAdjacentHTML('beforeend', '<span class="xmas-hat" aria-hidden="true">🎄</span>');
-    if (hat && !xmasOn()) hat.remove();
+    var sm = sfeer(), icon = sm === 'kerst' ? '🎄' : sm === 'winter' ? '❄️' : '';
+    if (hat && hat.textContent !== icon) { hat.remove(); hat = null; }
+    if (br && icon && !hat) br.insertAdjacentHTML('beforeend', '<span class="xmas-hat" aria-hidden="true">' + icon + '</span>');
     var tabs = [['overzicht', 'Overzicht'], ['schema', 'Schema'], ['data', 'Garmin-data'], ['instellingen', 'Instellingen']];
     $('#tabs').innerHTML = tabs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>'; }).join('');
     $('#mode').textContent = S.demo ? 'Demo' : Store.kind === 'cloud' ? 'Opslag: je account' : 'Opslag: deze browser';
@@ -768,7 +813,7 @@
       case 'per-ext': var cp = E.activePeriod(S.plan, today()); if (cp) setPeriod({ mode: cp.mode, from: cp.from < today() ? today() : cp.from, to: E.ymd(E.addDays(E.parseYmd(cp.to), 7)) }); break;
       case 'icu-send': icuSync(true); break;
       case 'icu-import': icuImport(true); break;
-      case 'xmas': try { localStorage.setItem('sr:xmas', xmasOn() ? 'off' : 'on'); } catch (e) { /* geen opslag */ } applyXmas(); render(); break;
+      case 'sfeer': try { localStorage.setItem('sr:sfeer', b.getAttribute('data-v')); } catch (e) { /* geen opslag */ } applyXmas(); render(); break;
       case 'icu-off': window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Ontkoppeld. Trainingen die al in Intervals.icu staan blijven daar staan.'); render(); break;
       case 'icu-key': var ki = document.querySelector('[data-icu="key"]'); if (!ki || !ki.value.trim()) { toast('Plak eerst je API-sleutel.'); break; }
         window.LCIcu.setKey(ki.value); ICU.state = 'bezig'; ICU.msg = ''; render();
@@ -776,13 +821,14 @@
           function (e) { window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Koppelen mislukt: ' + (e && e.message || 'fout')); render(); });
         break;
       case 'adapt': adaptNow(); break;
+      case 'beheer': S.tab = 'instellingen'; S.confirm = ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); break;
       case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'wklong': setWeekLong(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'ics': exportIcs(); break;
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
       case 'newplan': S.confirm = 'newplan'; render(); break;
-      case 'newplan-yes': S.plan = null; S.notes = []; S.confirm = ''; persist({ plan: true }); render(); break;
+      case 'newplan-yes': S.plan = null; S.notes = []; S.confirm = ''; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0); break;
       case 'wipe': S.confirm = 'wipe'; render(); break;
       case 'wipe-yes': S.confirm = ''; wipeAll().then(function () { S.importLog = null; render(); toast('Alle gegevens gewist.'); }); break;
       case 'confirm-no': S.confirm = ''; render(); break;
@@ -825,7 +871,7 @@
     try {
       if (isNikki() && S.plan && localStorage.getItem('sr:cheer') !== today()) {
         var tw = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === today()) tw = w; }); });
-        if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
+        if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { var LL = sfeer() === 'kerst' ? XMAS_CHEER : sfeer() === 'winter' ? WINTER_CHEER : CHEER; toast(LL[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % LL.length] + ' – Célestin'); }, 800); }
       }
     } catch (e) { /* niets */ }
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') icuImport(false); });
