@@ -304,7 +304,7 @@
     if (errs.length) { toast(errs[0]); return; }
     var fit = E.estimateFitness(S.acts, S.profile, today());
     var vol = f.startVol !== '' ? parseFloat(String(f.startVol).replace(',', '.')) : autoStartVol();
-    var spec = { goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
+    var spec = { minKm: 5, goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
     try { S.plan = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
     S.notes = []; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0);
   }
@@ -757,6 +757,7 @@
     var plan = S.plan, h = '<div class="card" id="beheer" style="margin-top:14px"><h2>Schema beheren</h2>' +
       '<p class="muted small" style="margin:0 0 10px">Na elke upload past NickelRun het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.' + (window.LCIcu && window.LCIcu.configured() && window.LCIcu.wanted() ? ' Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin.' : '') + '</p>' +
       '<div class="row"><button class="btn primary" data-a="adapt">Pas schema nu aan op mijn data</button>' + (window.LCIcu && window.LCIcu.configured() ? '<button class="btn" data-a="icu-send">Stuur naar Intervals.icu</button>' : '') + '</div>' +
+      '<h3 style="margin-top:16px">Kortste loop</h3><div class="row"><select data-min="1">' + [3, 4, 5, 6].map(function (k) { return '<option value="' + k + '"' + ((plan.spec.minKm || 5) === k ? ' selected' : '') + '>' + k + ' km</option>'; }).join('') + '</select><span class="muted small">Geen training korter dan dit (behalve bij Terugkomen na blessure). Bij weinig kilometers per week krijg je dan minder, maar langere loopjes.</span></div>' +
       '<h3 style="margin-top:16px">Exporteren</h3><div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
       '<button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button></div>';
     if (plan.log && plan.log.length) {
@@ -882,6 +883,11 @@
   document.addEventListener('change', function (e) {
     var el = e.target, f = el.getAttribute('data-f'), p = el.getAttribute('data-p'), r = el.getAttribute('data-r');
     if (f === 'exportScope') { S.exportScope = el.value; return; }
+    if (el.getAttribute('data-min') && S.plan) {
+      var sp3 = JSON.parse(JSON.stringify(S.plan.spec)); sp3.minKm = +el.value;
+      S.plan = E.rebuild(S.plan, sp3, today()); persist({ plan: true }); render();
+      toast('Kortste loop is nu ' + el.value + ' km. Je schema is vanaf vandaag opnieuw ingedeeld.'); return;
+    }
     if (f === 'longDay') { S.form.longDay = +el.value; return; }
     if (p) {
       var v = el.value.trim();
@@ -906,6 +912,8 @@
     await loadData();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
+    // schema's van vóór de minimale afstand van 5 km: toekomstige weken eenmalig opnieuw opbouwen
+    if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     render();
     icuImport(false).then(function () { icuSync(false); });
     try {

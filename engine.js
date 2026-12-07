@@ -314,7 +314,7 @@
     var phaseOf = function (b) { return b < baseW ? 'base' : b < baseW + midW ? 'build' : 'peak'; };
 
     var LP = G.longPeak * (n <= 3 ? 0.92 : 1);
-    var startLong = clamp(spec.startLong || v0 * 0.35, 4, LP);
+    var MINK = minKm(spec), startLong = clamp(spec.startLong || v0 * 0.35, Math.max(4, MINK), Math.max(LP, MINK));
     var lts = [];
     for (var b3 = 0; b3 < B; b3++) {
       if (isRec(b3)) lts[b3] = (lts[b3 - 1] || startLong) * 0.75;
@@ -382,19 +382,20 @@
       for (var it = 0; it < 10 && km > capQ; it++) { s *= 0.85; q = build(s); km = stepsKm(q.steps); }
       qWork[d] = q; qKm += km;
     });
-    var longKm = longTarget ? Math.min(G.longCap, Math.max(4, Math.min(longTarget, V * (n <= 3 ? 0.55 : 0.5)))) : Math.min(G.longCap, Math.max(4, V * (G.longFrac + (n <= 3 ? 0.05 : 0))));
+    var MINK = minKm(spec), LMIN = Math.max(4, MINK);
+    var longKm = longTarget ? Math.min(G.longCap, Math.max(LMIN, Math.min(longTarget, V * (n <= 3 ? 0.55 : 0.5)))) : Math.min(G.longCap, Math.max(LMIN, V * (G.longFrac + (n <= 3 ? 0.05 : 0))));
     longKm = longKm >= 15 ? Math.round(longKm) : roundHalf(longKm);
     var easyDays = days.filter(function (d) { return roles[d] === 'E'; });
     var rem = V - longKm - qKm;
-    if (force && rem < 3 * easyDays.length) {
-      longKm = roundHalf(Math.max(4, V * 0.35, longKm - (3 * easyDays.length - rem)));
+    if (force && rem < MINK * easyDays.length) {
+      longKm = roundHalf(Math.max(LMIN, V * 0.35, longKm - (MINK * easyDays.length - rem)));
       rem = V - longKm - qKm;
     }
-    var keepN = force ? easyDays.length : Math.max(0, Math.min(easyDays.length, Math.floor(rem / 3)));
+    var keepN = force ? easyDays.length : Math.max(0, Math.min(easyDays.length, Math.floor(rem / MINK)));
     var dropped = {};
     easyDays.slice(keepN).forEach(function (d) { dropped[d] = true; });
     easyDays = easyDays.slice(0, keepN);
-    var per = easyDays.length ? clamp(rem / easyDays.length, 3, Math.max(6, longKm * 0.75)) : 0;
+    var per = easyDays.length ? clamp(rem / easyDays.length, MINK, Math.max(6, MINK, longKm * 0.75)) : 0;
     per = roundHalf(per);
     var stridesLeft = phase === 'peak' || kind === 'taper' ? 1 : 2, easyIdx = 0;
     days.forEach(function (d) {
@@ -417,11 +418,11 @@
     var out = [], raceDate = ymd(raceD);
     var avail = days.map(function (d) { return { d: d, date: addDays(mon, d) }; })
       .filter(function (x) { return dayDiff(x.date, raceD) >= 2; });
-    var per = avail.length ? clamp(roundHalf(V * 0.7 / avail.length), 3, 8) : 0;
+    var MINK = minKm(spec), per = avail.length ? clamp(roundHalf(V * 0.7 / avail.length), MINK, Math.max(8, MINK)) : 0;
     avail.forEach(function (x, i) {
       var left = dayDiff(x.date, raceD), w;
       if (left === 2 || i === avail.length - 1) {
-        w = easyRun(S, P, Math.min(per, 5), true); w.title = 'Rustig + versnellingen';
+        w = easyRun(S, P, Math.max(MINK, Math.min(per, 5)), true); w.title = 'Rustig + versnellingen';
       } else if (i === 0 && left >= 4 && (spec.goal === '5k' || spec.goal === '10k')) {
         w = { type: 'intervals', title: 'Wedstrijdtempo-opener', steps: [S.warm(2), S.rep(3, [S.workD(1000, Math.max(goalPace, predPace * 0.97)), S.recD(400)]), S.cool(1.5)] };
       } else w = easyRun(S, P, per, false);
@@ -440,6 +441,7 @@
     herstel: { label: 'Terugkomen na blessure', f: 0.5, max: 5, min: 2, title: 'Herstelloopje' },
     rust: { label: 'Rust, niet lopen' }
   };
+  function minKm(spec) { return spec && spec.minKm > 0 ? spec.minKm : 5; }
   function scaleSteps(steps, f) {
     return steps.map(function (s) {
       if (s.kind === 'repeat') return { kind: 'repeat', times: Math.max(1, Math.round(s.times * f)), steps: s.steps.map(function (x) { return Object.assign({}, x); }) };
@@ -471,17 +473,21 @@
       if (w.type !== 'race' && ed) {
         if (ed.act === 'skip') return;
         if (ed.act === 'move' && ed.to) { w = Object.assign({}, w, { date: ed.to, dow: (parseYmd(ed.to).getDay() + 6) % 7, id: 'w' + ed.to }); }
-        if (ed.act === 'easy') w = Object.assign(asEasy(w, 1, 3, 99, 'Rustige loop (aangepast)'), { date: w.date, dow: w.dow, id: w.id });
-        if (ed.act === 'short') w = Object.assign({}, w, { steps: scaleSteps(w.steps, ed.f || 0.67), title: w.title + ' (korter)' });
+        if (ed.act === 'easy') w = Object.assign(asEasy(w, 1, minKm(spec), 99, 'Rustige loop (aangepast)'), { date: w.date, dow: w.dow, id: w.id });
+        if (ed.act === 'short') {
+          var sh = scaleSteps(w.steps, ed.f || 0.67);
+          if ((w.type === 'easy' || w.type === 'long') && stepsKm(sh, (P.easySlow + P.easyFast) / 2) < minKm(spec)) sh = asEasy(w, 0, minKm(spec), minKm(spec), '').steps;
+          w = Object.assign({}, w, { steps: sh, title: w.title + ' (korter)' });
+        }
         w.edited = ed.act; w.orig = orig;
       }
       var p = w.type === 'race' ? null : periodFor(spec, w.date);
       if (p) {
         if (p.mode === 'rust') return;
-        var D = PERIOD[p.mode] || PERIOD.rustig;
-        w = Object.assign(asEasy(w, D.f, D.min, D.max, D.title), { date: w.date, dow: w.dow, id: w.id, orig: orig, edited: w.edited, period: p.mode });
+        var D = PERIOD[p.mode] || PERIOD.rustig, dmin = p.mode === 'herstel' ? D.min : Math.max(D.min, minKm(spec));
+        w = Object.assign(asEasy(w, D.f, dmin, Math.max(D.max, dmin), D.title), { date: w.date, dow: w.dow, id: w.id, orig: orig, edited: w.edited, period: p.mode });
       } else if (w.type !== 'race' && rampFor(spec, w.date)) {
-        w = Object.assign(asEasy(w, 0.8, 3, 99, w.type === 'long' ? 'Rustige duurloop (opbouw)' : 'Rustige loop (opbouw)'), { date: w.date, dow: w.dow, id: w.id, orig: orig, edited: w.edited, ramp: true });
+        w = Object.assign(asEasy(w, 0.8, minKm(spec), 99, w.type === 'long' ? 'Rustige duurloop (opbouw)' : 'Rustige loop (opbouw)'), { date: w.date, dow: w.dow, id: w.id, orig: orig, edited: w.edited, ramp: true });
       }
       out.push(w);
     });
@@ -815,7 +821,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
