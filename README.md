@@ -33,6 +33,10 @@ Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → ap
 - Blessure of rustiger aan (Schema): een periode met *Rustiger aan* (alles rustig, 75%), *Terugkomen na blessure* (helft, max 5 km) of *Rust*. Na rust of blessure van 5+ dagen is de week erna een rustige opbouw (80%, geen tempo).
 - Alles blijft gelden als het schema zich na een upload bijstelt, en gaat vanzelf mee naar Intervals.icu/Garmin en Google Agenda.
 
+## Analyse en score
+Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema → training → Analyse, en op Overzicht de laatste training):
+35% afstand t.o.v. gepland, 65% tempo. Tempo wordt per stap beoordeeld als je de training op je horloge als workout start (rondes = stappen); anders alleen bij rustige en lange lopen op het gemiddelde tempo. Bij rustige lopen kost een gemiddelde hartslag boven 82% van je max punten. Flink korter dan gepland (onder ~75%) scoort nooit 'goed'.
+
 ## Garmin via USB (zonder Intervals.icu)
 Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
 

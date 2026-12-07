@@ -343,12 +343,25 @@
     var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
     var ctl = withSteps ? editCtl(w) : '';
     var lapsH = withSteps && act && act.laps && act.laps.length ? lapTable(w, act.laps) : '';
+    var ana = act && (w.state === 'done' || w.state === 'partial') ? E.analyzeWorkout(w, maxHr()) : null;
+    var anaH = ana ? '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;font-weight:600">' + scoreChip(ana) + ' Analyse</summary><ul class="small" style="margin:4px 0 0;padding-left:18px">' + ana.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '';
     var badge = w.period ? ' <span class="chip">' + esc(E.PERIOD[w.period].label) + '</span>' : w.ramp ? ' <span class="chip">opbouw</span>' : w.edited ? ' <span class="chip">aangepast</span>' : '';
     var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
     return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
       '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' + badge +
-      '<div class="small muted">' + esc(w.desc) + '</div>' + line + lapsH + steps + ctl + '</div>' +
+      '<div class="small muted">' + esc(w.desc) + '</div>' + line + anaH + lapsH + steps + ctl + '</div>' +
       '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
+  }
+
+  function maxHr() { if (S.profile.maxHr) return S.profile.maxHr; var m = E.estimateMaxHr(S.acts, { maxHr: null }); return m && m !== 190 ? m : null; }
+  function scoreChip(a) {
+    var c = a.score >= 90 ? 'ok' : a.score >= 75 ? 'ok' : a.score >= 60 ? 'warn' : 'bad';
+    return '<span class="chip" style="border-color:var(--' + c + ');color:var(--' + c + ');font-weight:700">' + a.score + ' · ' + esc(a.label) + '</span>';
+  }
+  function lastDone(ann) {
+    var t = today(), best = null;
+    ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if ((w.state === 'done' || w.state === 'partial') && w.date <= t && E.dayDiff(E.parseYmd(w.date), E.parseYmd(t)) <= 7) best = w; }); });
+    return best;
   }
 
   /* ---------- gelopen per stap ---------- */
@@ -457,6 +470,10 @@
       h += '</div>';
     } else {
       h += '<div class="card"><div class="tag">Schema</div><h2 style="margin-top:4px">Nog geen trainingsschema</h2><p class="muted">Kies een doel en een datum; het schema wordt afgestemd op wat je nu loopt.</p><button class="btn primary" data-a="tab" data-t="schema">Schema maken</button></div>';
+    }
+    if (ann) {
+      var ld = lastDone(ann), la = ld && E.analyzeWorkout(ld, maxHr());
+      if (la) h += '<div class="card"><div class="tag">Laatste training · ' + esc(fmtD(ld.date)) + '</div><h2 style="margin-top:4px">' + esc(ld.title) + ' ' + scoreChip(la) + '</h2><ul class="small" style="margin:4px 0 0;padding-left:18px">' + la.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul><p class="muted small" style="margin:6px 0 0">Score: 35% afstand, 65% tempo' + (la.perStep ? ' per stap' : '') + '; bij rustige lopen telt een hoge hartslag mee.</p></div>';
     }
     // fitheid
     h += '<div class="card"><div class="tag">Fitheid (VDOT)</div>';

@@ -539,6 +539,71 @@
     return p;
   }
 
+  /* ---------- analyse en score van een gelopen training ----------
+     Score 0-100: 35% volume (gelopen vs gepland), 65% tempo (per stap als de rondes
+     overeenkomen met de stappen, anders het gemiddelde tempo bij rustige en lange lopen).
+     Bij rustige en lange lopen kost een hoge gemiddelde hartslag (> 82% van max) punten. */
+  function flatSteps(steps) {
+    var out = [];
+    (steps || []).forEach(function (s) { if (s.kind === 'repeat') { for (var i = 0; i < s.times; i++) out = out.concat(flatSteps(s.steps)); } else out.push(s); });
+    return out;
+  }
+  function analyzeWorkout(w, maxHr) {
+    var a = w.actual; if (!a || !(a.km > 0)) return null;
+    var notes = [], easyType = w.type === 'easy' || w.type === 'long';
+    var r = w.km > 0 ? a.km / w.km : 1, vol;
+    if (r >= 0.9 && r <= 1.1) vol = 100; else if (r < 0.9) vol = clamp(100 - (0.9 - r) * 200, 0, 100); else vol = clamp(100 - (r - 1.1) * 100, 40, 100);
+    if (r < 0.9) notes.push('Je liep ' + fmtKm(a.km) + ' van ' + fmtKm(w.km) + ' km (' + Math.round(r * 100) + '%).');
+    else if (r > 1.15) notes.push('Je liep ' + fmtKm(a.km) + ' km, ' + Math.round((r - 1) * 100) + '% meer dan gepland. Meer is niet beter: houd je aan het plan om blessures te voorkomen.');
+    else notes.push('Afstand klopt: ' + fmtKm(a.km) + ' van ' + fmtKm(w.km) + ' km.');
+    var pace = null, plan = flatSteps(w.steps), laps = a.laps || [];
+    if (laps.length && laps.length === plan.length && plan.length > 1) {
+      var wsum = 0, ssum = 0, work = [], rec = [];
+      laps.forEach(function (l, i) {
+        var st = plan[i], p = l.d > 0 ? l.t / (l.d / 1000) : null; if (!p || !isFinite(st.lo)) return;
+        var lo = Math.min(st.lo, st.hi) - 3, hi = Math.max(st.lo, st.hi) + 3, dev = p < lo ? lo - p : p > hi ? p - hi : 0;
+        var sc = clamp(100 - dev * 4, 0, 100), wt = l.t * (st.kind === 'work' ? 2 : 1);
+        wsum += wt; ssum += sc * wt;
+        var o = { p: p, dev: p < lo ? -(lo - p) : p > hi ? p - hi : 0, st: st };
+        if (st.kind === 'work') work.push(o); else if (st.kind === 'recover') rec.push(o);
+      });
+      if (wsum) pace = ssum / wsum;
+      if (work.length) {
+        var inT = work.filter(function (o) { return o.dev === 0; }).length, avgDev = work.reduce(function (t, o) { return t + o.dev; }, 0) / work.length;
+        notes.push('Tempo-stukken: ' + inT + ' van ' + work.length + ' binnen het doel' + (Math.abs(avgDev) >= 2 ? ', gemiddeld ' + Math.round(Math.abs(avgDev)) + ' sec/km ' + (avgDev < 0 ? 'te snel' : 'te langzaam') : '') + '.');
+        if (work.length >= 3) {
+          var first = work[0].p, last = work[work.length - 1].p;
+          if (last - first > 8) notes.push('Je laatste blok was ' + Math.round(last - first) + ' sec/km langzamer dan je eerste: begin rustiger, dan hou je het vol.');
+          else if (avgDev < -5) notes.push('Je liep de blokken sneller dan nodig. Dat voelt goed, maar het doel is de prikkel op dit tempo; sneller kost extra herstel.');
+        }
+      }
+      if (rec.length) {
+        var fast = rec.filter(function (o) { return o.dev < 0; }).length;
+        if (fast > rec.length / 2) notes.push('Je herstel tussen de blokken was te snel. Rustiger herstellen maakt de volgende blokken beter.');
+      }
+    } else if (easyType && a.pace && plan.length) {
+      var calm = plan.filter(function (s) { return s.kind === 'easy' || s.kind === 'warmup' || s.kind === 'cooldown'; }); if (!calm.length) calm = plan;
+      var lo2 = Math.min.apply(null, calm.map(function (s) { return Math.min(s.lo, s.hi); })), hi2 = Math.max.apply(null, calm.map(function (s) { return Math.max(s.lo, s.hi); }));
+      if (calm.length < plan.length) lo2 -= 5; // versnellingen trekken het gemiddelde iets omlaag
+      if (a.pace < lo2 - 5) { pace = clamp(100 - (lo2 - a.pace) * 3, 20, 100); notes.push('Gemiddeld ' + fmtPace(a.pace) + '/km: ' + Math.round(lo2 - a.pace) + ' sec/km sneller dan rustig (' + fmtPace(lo2) + '–' + fmtPace(hi2) + '). Rustig moet echt rustig zijn, anders herstel je niet voor de zware trainingen.'); }
+      else if (a.pace > hi2 + 15) { pace = clamp(100 - (a.pace - hi2 - 15) * 2, 50, 100); notes.push('Gemiddeld ' + fmtPace(a.pace) + '/km, wat langzamer dan rustig. Geen probleem bij vermoeidheid of heuvels.'); }
+      else { pace = 100; notes.push('Tempo goed rustig: gemiddeld ' + fmtPace(a.pace) + '/km.'); }
+    } else if (!easyType) {
+      notes.push('Geen analyse per stap: de rondes vallen niet samen met de stappen. Start de training op je horloge als workout, dan beoordeel ik elk blok.');
+    }
+    var hrPen = 0;
+    if (easyType && a.hr && maxHr) {
+      var f = a.hr / maxHr;
+      if (f > 0.82) { hrPen = Math.min(15, Math.round((f - 0.82) * 150)); notes.push('Gemiddelde hartslag ' + a.hr + ' (' + Math.round(f * 100) + '% van je max) is hoog voor een rustige loop.'); }
+    }
+    var score = pace === null ? vol : vol * 0.35 + pace * 0.65;
+    if (vol < 70) score = Math.min(score, vol + 25); // flink korter dan gepland is nooit 'goed'
+    score = Math.round(clamp(score - hrPen, 0, 100));
+    var label = score >= 90 ? 'Uitstekend' : score >= 75 ? 'Goed' : score >= 60 ? 'Redelijk' : 'Afwijkend van plan';
+    if (pace === null) label += ' (alleen afstand)';
+    return { score: score, label: label, notes: notes, perStep: pace !== null && laps.length === plan.length };
+  }
+
   /* ---------- plan koppelen aan echte activiteiten ---------- */
   function annotate(plan, acts, todayStr) {
     var byDay = {};
@@ -750,7 +815,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
