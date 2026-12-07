@@ -1,4 +1,4 @@
-/* StokvisRunning — rekenmotor: fitheid (VDOT), tempozones, schema-generator, aanpassing, export (.ics, FIT-workout). */
+/* NickelRun — rekenmotor: fitheid (VDOT), tempozones, schema-generator, aanpassing, export (.ics, FIT-workout). */
 (function (root) {
   'use strict';
 
@@ -724,7 +724,7 @@
     out.push(cur); return out.join('\r\n');
   }
   function exportIcs(plan, name) {
-    var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StokvisRunning//NL', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEscape(name || ('Trainingsschema ' + plan.goalLabel))];
+    var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NickelRun//NL', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + icsEscape(name || ('Trainingsschema ' + plan.goalLabel))];
     var stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     plan.weeks.forEach(function (wk) {
       wk.workouts.forEach(function (w) {

@@ -1,4 +1,4 @@
-/* StokvisRunning — kleine SVG-grafieken (staaf en lijn) met tooltip en tabelweergave */
+/* NickelRun — kleine SVG-grafieken (staaf en lijn) met tooltip en tabelweergave */
 (function (root) {
   'use strict';
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }

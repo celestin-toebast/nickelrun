@@ -1,4 +1,4 @@
-# StokvisRunning
+# NickelRun
 
 Hardloopschema's op basis van je Garmin-data. Een installeerbare webapp (PWA): werkt offline, bewaart alle data alleen op je eigen toestel.
 
@@ -14,9 +14,9 @@ Repo > Settings > Pages > Deploy from branch > `main` / root. De app staat dan o
 2. OAuth-toestemmingsscherm: type Extern, status Testen, voeg jezelf en je trainingsmaatje toe als testgebruiker.
 3. Referenties > OAuth-client-ID > Webtoepassing. Bij Geautoriseerde JavaScript-bronnen: `https://<gebruiker>.github.io`.
 4. Zet de client-ID in `config.js` (`googleClientId`) en commit. Of plak hem per toestel in Instellingen.
-5. In de app: Instellingen > Koppelen met Google Agenda. Er komt een eigen agenda "StokvisRunning". Scope: alleen agenda's die de app zelf maakt.
+5. In de app: Instellingen > Koppelen met Google Agenda. Er komt een eigen agenda "NickelRun". Scope: alleen agenda's die de app zelf maakt.
 
-Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Accounts). De agenda "StokvisRunning" verschijnt dan ook daar en loopt automatisch mee.
+Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Accounts). De agenda "NickelRun" verschijnt dan ook daar en loopt automatisch mee.
 
 ## Garmin via Intervals.icu (aanbevolen)
 1. Maak een gratis account op intervals.icu en koppel Garmin Connect: Instellingen > Verbindingen, vink **Geplande workouts uploaden** aan.

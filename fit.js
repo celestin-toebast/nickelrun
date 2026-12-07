@@ -1,4 +1,4 @@
-/* StokvisRunning — bestandslezers: FIT, TCX, GPX en Garmin Connect CSV.
+/* NickelRun — bestandslezers: FIT, TCX, GPX en Garmin Connect CSV.
    Alles geeft "activiteiten" terug in één vorm (zie buildActivity). */
 (function (root) {
   'use strict';

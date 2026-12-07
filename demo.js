@@ -1,4 +1,4 @@
-/* StokvisRunning — voorbeeldprofiel (verzonnen loopster "Sanne") om de app te laten zien zonder eigen data */
+/* NickelRun — voorbeeldprofiel (verzonnen loopster "Sanne") om de app te laten zien zonder eigen data */
 (function (root) {
   'use strict';
   var E = root.LCEngine;

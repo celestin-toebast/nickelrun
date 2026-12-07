@@ -1,4 +1,4 @@
-/* StokvisRunning — koppeling met Intervals.icu. Zet je geplande trainingen (met tempodoelen) in je
+/* NickelRun — koppeling met Intervals.icu. Zet je geplande trainingen (met tempodoelen) in je
    Intervals.icu-agenda; Intervals.icu stuurt ze door naar Garmin Connect en je horloge.
    De API-sleutel blijft alleen op dit toestel (localStorage) en gaat alleen naar intervals.icu. */
 (function (root) {
@@ -68,7 +68,7 @@
   }
 
   /* Zet alle trainingen vanaf vandaag in Intervals.icu (bijwerken via external_id) en
-     haalt eerder door StokvisRunning geplaatste trainingen weg die niet meer in het schema staan. */
+     haalt eerder door NickelRun geplaatste trainingen weg die niet meer in het schema staan. */
   function sync(plan, todayYmd) {
     if (!plan) return Promise.reject(new Error('Geen schema'));
     if (!configured()) return Promise.reject(new Error('Geen API-sleutel ingesteld'));

@@ -1,4 +1,4 @@
-/* StokvisRunning — Google Agenda-koppeling. Houdt een eigen agenda "StokvisRunning" gelijk met je schema.
+/* NickelRun — Google Agenda-koppeling. Houdt een eigen agenda "NickelRun" gelijk met je schema.
    Scope calendar.app.created: de app ziet en wijzigt alleen agenda's die hij zelf heeft aangemaakt. */
 (function (root) {
   var API = 'https://www.googleapis.com/calendar/v3';
@@ -49,7 +49,7 @@
     var id = ls(K_CAL);
     var make = function () {
       var tz = 'Europe/Amsterdam'; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) { /* standaard */ }
-      return call('POST', '/calendars', { summary: 'StokvisRunning', description: 'Trainingsschema, automatisch bijgehouden door StokvisRunning', timeZone: tz })
+      return call('POST', '/calendars', { summary: 'NickelRun', description: 'Trainingsschema, automatisch bijgehouden door NickelRun', timeZone: tz })
         .then(function (r) { if (r.status !== 200 || !r.body.id) throw new Error('Agenda aanmaken mislukt (' + r.status + ')'); ls(K_CAL, r.body.id); return r.body.id; });
     };
     if (!id) return make();

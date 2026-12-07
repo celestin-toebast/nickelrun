@@ -1,6 +1,6 @@
 {
-  "name": "StokvisRunning",
-  "short_name": "StokvisRunning",
+  "name": "NickelRun",
+  "short_name": "NickelRun",
   "description": "Hardloopschema's op basis van je Garmin-data",
   "lang": "nl",
   "start_url": "./index.html",

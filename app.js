@@ -1,4 +1,4 @@
-/* StokvisRunning — de app: opslag, importeren, schermen en acties */
+/* NickelRun — de app: opslag, importeren, schermen en acties */
 (function () {
   'use strict';
   var E = window.LCEngine, F = window.LCFit, C = window.LCCharts, esc = C.esc;
@@ -113,7 +113,7 @@
         else if (/\.csv$/.test(low)) found = found.concat(F.parseCsv(await getText()));
         else if (/\.json$/.test(low) && depth === 0) {
           var j = JSON.parse(await getText());
-          if (!j || (!j.acts && !j.plan && !j.profile)) throw new Error('geen StokvisRunning-back-up');
+          if (!j || (!j.acts && !j.plan && !j.profile)) throw new Error('geen NickelRun-back-up');
           restored = { profile: j.profile || null, plan: j.plan || null };
           found = found.concat((j.acts || []).filter(function (x) { return x && x.start && x.dist; }));
         }
@@ -223,12 +223,12 @@
     if (!window.JSZip) { toast('Zip-onderdeel niet geladen.'); return; }
     var zip = new window.JSZip();
     list.forEach(function (w) { zip.file(E.fitFileName(w), E.fitWorkout(w, S.plan)); });
-    zip.file('LEESMIJ.txt', 'StokvisRunning-workouts\r\n\r\n1. Pak deze zip uit.\r\n2. Sluit je Garmin-horloge met USB aan op je computer.\r\n3. Kopieer de .fit-bestanden naar de map GARMIN/NewFiles (sommige modellen: GARMIN/Workouts) op het horloge.\r\n4. Koppel het horloge los. De workouts staan daarna onder Trainen > Workouts.\r\n\r\nLet op: dit is getest met een FIT-lezer, maar niet op elk horlogemodel. Staat een workout er niet tussen, gebruik dan de agenda-export (.ics) en voer de stappen met de hand in.\r\n');
+    zip.file('LEESMIJ.txt', 'NickelRun-workouts\r\n\r\n1. Pak deze zip uit.\r\n2. Sluit je Garmin-horloge met USB aan op je computer.\r\n3. Kopieer de .fit-bestanden naar de map GARMIN/NewFiles (sommige modellen: GARMIN/Workouts) op het horloge.\r\n4. Koppel het horloge los. De workouts staan daarna onder Trainen > Workouts.\r\n\r\nLet op: dit is getest met een FIT-lezer, maar niet op elk horlogemodel. Staat een workout er niet tussen, gebruik dan de agenda-export (.ics) en voer de stappen met de hand in.\r\n');
     var blob = await zip.generateAsync({ type: 'blob' });
-    await saveFile('stokvisrunning-workouts.zip', blob);
+    await saveFile('nickelrun-workouts.zip', blob);
   }
-  async function exportIcs() { await saveFile('stokvisrunning-schema.ics', E.exportIcs(S.plan)); }
-  async function exportBackup() { await saveFile('stokvisrunning-backup.json', JSON.stringify({ app: 'stokvisrunning', v: 1, saved: new Date().toISOString(), profile: S.profile, plan: S.plan, acts: S.acts })); }
+  async function exportIcs() { await saveFile('nickelrun-schema.ics', E.exportIcs(S.plan)); }
+  async function exportBackup() { await saveFile('nickelrun-backup.json', JSON.stringify({ app: 'nickelrun', v: 1, saved: new Date().toISOString(), profile: S.profile, plan: S.plan, acts: S.acts })); }
 
   /* ---------- schema maken / bijstellen ---------- */
   function autoStartVol() { return Math.round(E.recentAvgKm(S.acts, today(), 4) * 10) / 10; }
@@ -260,7 +260,7 @@
       return h + '<p class="muted small">Koppel je schema aan Google Agenda. Elke wijziging in het schema komt dan vanzelf in je agenda. Vul hiervoor eenmalig een Google-client-ID in (zie de uitleg in de README).</p>' +
         '<div class="row"><label class="f" style="flex:1">Google-client-ID<input type="text" data-cal="cid" placeholder="123456-abc.apps.googleusercontent.com"></label><button class="btn" data-a="cal-cid">Opslaan</button></div></div>';
     }
-    h += '<p class="muted small">' + (G.wanted() ? 'Gekoppeld. Een eigen agenda "StokvisRunning" wordt automatisch bijgehouden, ook als het schema zich aanpast na een upload.' : 'Zet je trainingen in een eigen agenda "StokvisRunning". Alleen die agenda wordt door de app gelezen of gewijzigd.') + '</p>';
+    h += '<p class="muted small">' + (G.wanted() ? 'Gekoppeld. Een eigen agenda "NickelRun" wordt automatisch bijgehouden, ook als het schema zich aanpast na een upload.' : 'Zet je trainingen in een eigen agenda "NickelRun". Alleen die agenda wordt door de app gelezen of gewijzigd.') + '</p>';
     h += '<div class="grid g3"><label class="f">Starttijd (leeg = hele dag)<input type="time" data-p="calTime" value="' + esc(calTime()) + '"></label></div>';
     h += '<div class="row" style="margin-top:10px">' + (G.wanted() ? '<button class="btn" data-a="cal-sync">Nu synchroniseren</button><button class="btn" data-a="cal-off">Ontkoppelen</button>' : '<button class="btn" data-a="cal-on">Koppelen met Google Agenda</button>') + '</div>';
     if (CAL.state) h += '<p class="small" style="margin:8px 0 0">' + esc(CAL.state === 'bezig' ? 'Bezig met synchroniseren…' : CAL.msg) + '</p>';
@@ -318,8 +318,8 @@
 
   /* ---------- schermen ---------- */
   function viewWelcome() {
-    return '<div class="card empty"><h1 style="margin-top:0">Welkom bij StokvisRunning</h1>' +
-      '<p class="sub" style="max-width:560px;margin:8px auto 20px">Upload je Garmin-activiteiten en StokvisRunning schat je fitheid, rekent je tempozones uit en maakt een trainingsschema dat meebeweegt met wat je werkelijk loopt.</p>' +
+    return '<div class="card empty"><h1 style="margin-top:0">Welkom bij NickelRun</h1>' +
+      '<p class="sub" style="max-width:560px;margin:8px auto 20px">Upload je Garmin-activiteiten en NickelRun schat je fitheid, rekent je tempozones uit en maakt een trainingsschema dat meebeweegt met wat je werkelijk loopt.</p>' +
       '<div class="row" style="justify-content:center"><button class="btn primary" data-a="tab" data-t="data">Garmin-bestanden uploaden</button><button class="btn" data-a="demo">Bekijk het voorbeeld</button></div>' +
       '<p class="muted small" style="margin-top:18px">Je bestanden worden in je browser gelezen. Alleen de samenvatting per run (afstand, tijd, hartslag, beste inspanningen) wordt opgeslagen.</p></div>';
   }
@@ -592,7 +592,7 @@
       '<label class="f" style="flex-direction:row;align-items:center;gap:6px">Export voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
       '<button class="btn primary" data-a="icu-send">Stuur naar Intervals.icu</button><button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
       '<span style="flex:1"></span>' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema</button>') + '</div>' +
-      '<p class="muted small" style="margin:8px 0 0">Na elke upload past StokvisRunning het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
+      '<p class="muted small" style="margin:8px 0 0">Na elke upload past NickelRun het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
     h += periodCard();
     h += '<div class="card" style="margin:10px 0"><div class="tag">Tempo\'s in dit schema</div><div class="tw"><table class="pace-t"><tbody><tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '</td><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '</td><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '</td><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '</td></tr></tbody></table></div></div>';
     if (plan.log && plan.log.length) {
@@ -633,7 +633,7 @@
       if (L.errors.length) h += '<div class="notice bad"><b class="k">Niet gelukt</b><ul style="margin:4px 0 0;padding-left:18px">' + L.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' + (L.moreErrors ? '<div class="small muted">… en nog ' + L.moreErrors + ' meldingen</div>' : '') + '</div>';
       S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
     }
-    if (window.LCIcu && window.LCIcu.configured()) h += '<div class="notice ok" style="margin:14px 0"><b class="k">Intervals.icu</b>Je runs komen vanzelf binnen: Garmin → Intervals.icu → StokvisRunning, telkens als je de app opent. <button class="btn" style="margin-left:6px" data-a="icu-import">Nu ophalen</button></div>';
+    if (window.LCIcu && window.LCIcu.configured()) h += '<div class="notice ok" style="margin:14px 0"><b class="k">Intervals.icu</b>Je runs komen vanzelf binnen: Garmin → Intervals.icu → NickelRun, telkens als je de app opent. <button class="btn" style="margin-left:6px" data-a="icu-import">Nu ophalen</button></div>';
     h += '<details class="card" style="margin:14px 0"><summary style="cursor:pointer;font-weight:650">Hoe kom ik aan mijn Garmin-bestanden?</summary><ol class="small" style="padding-left:18px"><li><b>Hele lijst als CSV</b>: Garmin Connect (website) → Activiteiten → Alle activiteiten → scroll tot alles geladen is → <i>Exporteer CSV</i>. Snel, maar zonder detail per km; de fitheidsschatting is dan grover.</li><li><b>Per activiteit</b>: open de activiteit → tandwiel → <i>Origineel exporteren</i> (zip met .fit). Dit geeft de beste schatting.</li><li><b>Alles in één keer</b>: garmin.com → Account → Gegevensbeheer → <i>Je gegevens exporteren</i>. Je krijgt een e-mail met een zip (kan een dag duren); die kun je hier direct uploaden.</li></ol><p class="muted small" style="margin:0">Een directe koppeling met Garmin Connect is er bewust niet: Garmin geeft die API alleen aan goedgekeurde bedrijfspartners.</p></details>';
     h += '<div class="card"><h2>Activiteiten (' + S.acts.length + ' runs)</h2>';
     if (!S.acts.length) h += '<p class="muted">Nog niets geüpload.</p>';
