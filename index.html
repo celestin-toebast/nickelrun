@@ -114,25 +114,43 @@ nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accen
 }
 @media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
 input,select,textarea{font-size:16px}
-/* sfeer: kerst (rood-groen) */
+.paces{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
+.paces .chip{font-size:12.5px;padding:4px 10px;color:var(--text-2)}
+.paces .chip b{color:var(--text);font-variant-numeric:tabular-nums;margin-left:2px}
+details.pastwk{margin:14px 0 0}
+details.pastwk>summary{cursor:pointer;color:var(--text-2);font-weight:650;padding:8px 2px;list-style:none}
+details.pastwk>summary::-webkit-details-marker{display:none}
+details.pastwk>summary::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .15s}
+details.pastwk[open]>summary::before{transform:rotate(90deg)}
+#beheer{scroll-margin-top:80px}
+/* kerstsfeer (1 dec t/m 6 jan, uit te zetten bij Instellingen) */
 body.xmas{--accent:#c8102e;--series-1:#c8102e;--long:#c8102e;--ok:#1d7a3b;--bg:#fbf8f3}
 @media (prefers-color-scheme:dark){body.xmas{--accent:#ff5a6e;--series-1:#ff5a6e;--long:#ff5a6e;--ok:#5bd17d;--bg:#101614}}
-body.xmas header.top,body.winter header.top{border-bottom:0;box-shadow:0 1px 0 var(--line)}
+body.xmas header.top{border-bottom:0;box-shadow:0 1px 0 var(--line)}
 body.xmas header.top::after{content:"";display:block;height:6px;background:radial-gradient(circle at 6px 3px,#c8102e 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 18px 3px,#1d7a3b 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 30px 3px,#e8b100 2.6px,transparent 3px) 0 0/36px 6px;animation:twinkle 2.4s steps(2) infinite}
 @keyframes twinkle{50%{filter:brightness(1.35) saturate(1.2)}}
-/* sfeer: winter (wit en ijsblauw, klein warm accent) */
-body.winter{--accent:#2a7db8;--series-1:#2a7db8;--long:#2a7db8;--bg:#f3f7fb;--surface-2:#eaf1f7;--warm:#e0892c;--hill1:#ffffff;--hill2:#e3edf6;--snowcap:#ffffff;--snowline:#d3e1ee}
-@media (prefers-color-scheme:dark){body.winter{--accent:#6cb6ec;--series-1:#6cb6ec;--long:#6cb6ec;--bg:#0d141b;--surface-2:#1b2530;--warm:#f0a04b;--hill1:#2a3a4a;--hill2:#1f2c39;--snowcap:#dbe7f2;--snowline:#9fb3c6}}
-body.winter header.top::after{content:"";display:block;height:9px;background:radial-gradient(circle at 9px 0,var(--snowcap) 8px,transparent 8.5px) 0 0/18px 9px repeat-x;filter:drop-shadow(0 1px 0 var(--snowline))}
-#beheer{scroll-margin-top:80px}
-#hills{position:fixed;left:0;right:0;bottom:0;width:100%;height:70px;z-index:0;pointer-events:none}
-main.wrap{position:relative;z-index:1}
-body.xmas .xmas-hat,body.winter .xmas-hat{font-size:15px;margin-left:2px}
+body.xmas .card{position:relative}
+body.xmas .xmas-hat{font-size:15px;margin-left:2px}
 #snow{position:fixed;inset:0;pointer-events:none;z-index:4}
-.xmas-banner{color:#fff;border-radius:14px;padding:12px 16px;margin:16px 0 0;font-weight:600}
-.xmas-banner.kerst{background:linear-gradient(90deg,#1d7a3b,#c8102e)}
-.xmas-banner.winter{background:linear-gradient(100deg,#5aa7dc,#2a7db8 60%,#1e5f91);box-shadow:inset -6px 0 0 var(--warm)}
-@media (max-width:700px){#hills{bottom:calc(58px + env(safe-area-inset-bottom));height:44px}}
+.xmas-banner{background:linear-gradient(90deg,#1d7a3b,#c8102e);color:#fff;border-radius:14px;padding:12px 16px;margin:16px 0 0;font-weight:600}
+/* wintersfeer (1 dec t/m eind februari): wit, sneeuw, ijsblauw met een warm accent */
+body.winter{--bg:#f3f8fd;--surface:#fff;--surface-2:#eaf2fa;--line:#d9e6f2;--text:#16263a;--text-2:#5a6b80;--accent:#2a6fb0;--series-1:#2a6fb0;--long:#2a6fb0;--ok:#227a5c;--quality:#d0782a;--warm:#c9772b;--snow:#fff;
+  background:radial-gradient(120% 60% at 50% 0,#e2eefa 0,transparent 70%) fixed,radial-gradient(70% 22% at 15% 104%,#fff 0 60%,transparent 61%) fixed,radial-gradient(80% 26% at 85% 106%,#fbfdff 0 60%,transparent 61%) fixed,var(--bg)}
+@media (prefers-color-scheme:dark){body.winter{--bg:#0d1626;--surface:#142035;--surface-2:#1b2a44;--line:#26385a;--text:#eef4fb;--text-2:#9fb1c8;--accent:#8cc4ff;--accent-ink:#0b1424;--series-1:#8cc4ff;--long:#8cc4ff;--ok:#6fd3a6;--quality:#f2a65a;--warm:#f2b45c;--snow:#e3edf9;
+  background:radial-gradient(120% 60% at 50% 0,#17294a 0,transparent 70%) fixed,radial-gradient(70% 22% at 15% 104%,#1c2b45 0 60%,transparent 61%) fixed,radial-gradient(80% 26% at 85% 106%,#182640 0 60%,transparent 61%) fixed,var(--bg)}}
+body.winter header.top{border-bottom:0;background:var(--surface);box-shadow:0 1px 0 var(--line)}
+@media (prefers-color-scheme:dark){body.winter header.top{box-shadow:0 -3px 0 var(--snow) inset}}
+body.winter header.top::after{content:"";position:absolute;left:0;right:0;top:100%;height:9px;pointer-events:none;
+  background:radial-gradient(circle at 9px 0,var(--snow) 8.5px,transparent 9px) 0 0/34px 9px repeat-x,radial-gradient(circle at 26px 0,var(--snow) 5.5px,transparent 6px) 0 0/34px 9px repeat-x;filter:drop-shadow(0 1.5px 0 var(--line))}
+body.winter .card,body.winter .wk{border-color:var(--line);box-shadow:0 1px 2px rgba(42,111,176,.05),0 6px 18px -10px rgba(42,111,176,.18)}
+body.winter .xmas-hat{font-size:15px;margin-left:2px}
+.winter-banner{position:relative;background:linear-gradient(135deg,#ffffff 0,#e6f1fb 55%,#d6e8f8 100%);color:#16314f;border:1px solid #d3e3f3;border-radius:16px;padding:20px 16px 13px;margin:20px 0 0;font-weight:600;overflow:hidden}
+.winter-banner::before{content:"";position:absolute;left:0;right:0;top:0;height:10px;background:radial-gradient(circle at 10px 0,#fff 9px,transparent 9.5px) 0 0/30px 10px repeat-x,radial-gradient(circle at 24px 0,#fff 6px,transparent 6.5px) 0 0/30px 10px repeat-x;filter:drop-shadow(0 1px 0 #d3e3f3)}
+.winter-banner .w{color:var(--warm);font-weight:700}
+@media (prefers-color-scheme:dark){.winter-banner{background:linear-gradient(135deg,#1b2d4b 0,#16253f 60%,#132036 100%);color:#e6f0fb;border-color:#2a3e62}.winter-banner::before{background:radial-gradient(circle at 10px 0,#e9f2fc 9px,transparent 9.5px) 0 0/30px 10px repeat-x,radial-gradient(circle at 24px 0,#e9f2fc 6px,transparent 6.5px) 0 0/30px 10px repeat-x;filter:none}}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px;background:var(--surface-2);flex-wrap:wrap}
+.seg button{font:inherit;font-weight:650;border:0;border-radius:8px;background:transparent;color:var(--text-2);padding:7px 12px;cursor:pointer;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 </style>
 </head>
 <body>
