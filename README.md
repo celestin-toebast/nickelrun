@@ -18,8 +18,15 @@ Repo > Settings > Pages > Deploy from branch > `main` / root. De app staat dan o
 
 Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Accounts). De agenda "StokvisRunning" verschijnt dan ook daar en loopt automatisch mee.
 
-## Garmin
-Garmin Connect accepteert geen workout-bestanden. Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
+## Garmin via Intervals.icu (aanbevolen)
+1. Maak een gratis account op intervals.icu en koppel Garmin Connect: Instellingen > Verbindingen, vink **Geplande workouts uploaden** aan.
+2. Kopieer je API-sleutel: Instellingen > Developer Settings.
+3. In de app: Instellingen > Intervals.icu → Garmin, plak de sleutel. Daarna: Schema > **Stuur naar Intervals.icu**.
+
+Trainingen gaan met tempodoel (bereik per stap) naar Intervals.icu en vandaar naar je horloge. Intervals.icu stuurt alleen de komende 7 dagen door; de rest volgt vanzelf. Wijzigt het schema, dan worden de trainingen bijgewerkt en weggevallen trainingen verwijderd. De sleutel staat alleen in de browser van dit toestel.
+
+## Garmin via USB (zonder Intervals.icu)
+Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
 
 ## Opbouw
-`engine.js` (schema-motor), `core-wasm.js` (Rust-rekenkern, broncode in `stokvis-core/`), `fit.js` (bestandslezers), `gcal.js` (agenda), `app.js` (scherm), `sw.js` (offline).
+`engine.js` (schema-motor), `core-wasm.js` (Rust-rekenkern, broncode in `stokvis-core/`), `fit.js` (bestandslezers), `gcal.js` (agenda), `intervals.js` (Intervals.icu/Garmin), `app.js` (scherm), `sw.js` (offline).

@@ -72,7 +72,7 @@
   function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
   async function persist(what) {
     what = what || {}; if (S.demo) return;
-    if (what.plan) setTimeout(function () { calSync(false); }, 50);
+    if (what.plan) setTimeout(function () { calSync(false); icuSync(false); }, 50);
     try {
       if (Store.kind === 'cloud') {
         var c = col();
@@ -238,6 +238,34 @@
     if (CAL.state) h += '<p class="small" style="margin:8px 0 0">' + esc(CAL.state === 'bezig' ? 'Bezig met synchroniseren…' : CAL.msg) + '</p>';
     return h + '</div>';
   }
+  var ICU = { state: '', msg: '' };
+  function icuSync(interactive) {
+    var I = window.LCIcu; if (!I || S.demo || !S.plan) return Promise.resolve();
+    if (!I.configured()) { if (interactive) { S.tab = 'instellingen'; render(); toast('Vul eerst je Intervals.icu-API-sleutel in.'); } return Promise.resolve(); }
+    if (!interactive && !I.wanted()) return Promise.resolve();
+    ICU.state = 'bezig'; ICU.msg = ''; if (S.tab === 'instellingen') render();
+    return I.sync(S.plan, today()).then(function (c) {
+      if (!c) return;
+      ICU.state = 'ok'; ICU.msg = c.sent + ' trainingen in Intervals.icu gezet' + (c.deleted ? ', ' + c.deleted + ' oude weggehaald' : '') + '. De komende week gaat door naar Garmin.';
+      if (interactive) toast(ICU.msg);
+      if (S.tab === 'instellingen') render();
+    }, function (e) {
+      ICU.state = 'fout'; ICU.msg = 'Intervals.icu niet bijgewerkt: ' + (e && e.message || 'fout') + '.';
+      toast(ICU.msg); if (S.tab === 'instellingen') render();
+    });
+  }
+  function icuCard() {
+    var I = window.LCIcu; if (!I) return '';
+    var h = '<div class="card" style="margin-top:14px"><h2>Intervals.icu → Garmin</h2>';
+    if (!I.configured()) {
+      return h + '<p class="muted small">Stuur je trainingen met tempodoelen naar je Garmin-horloge via Intervals.icu (gratis). Eenmalig: maak een account op intervals.icu, koppel daar Garmin Connect (Instellingen → Verbindingen, vink <i>Geplande workouts uploaden</i> aan) en kopieer je API-sleutel (Instellingen → Developer Settings). De sleutel blijft alleen op dit toestel.</p>' +
+        '<div class="row"><label class="f" style="flex:1">API-sleutel Intervals.icu<input type="password" autocomplete="off" data-icu="key" placeholder="plak hier je API-sleutel"></label><button class="btn" data-a="icu-key">Opslaan en testen</button></div></div>';
+    }
+    h += '<p class="muted small">Gekoppeld. ' + (I.wanted() ? 'Elke wijziging in je schema gaat vanzelf naar Intervals.icu.' : 'Tik op Nu versturen om je schema te sturen; daarna gaan wijzigingen vanzelf.') + ' Intervals.icu stuurt alleen de komende 7 dagen door naar Garmin, de rest volgt vanzelf.</p>';
+    h += '<div class="row"><button class="btn" data-a="icu-send">Nu versturen</button><button class="btn" data-a="icu-off">Ontkoppelen</button></div>';
+    if (ICU.state) h += '<p class="small" style="margin:8px 0 0">' + esc(ICU.state === 'bezig' ? 'Bezig met versturen…' : ICU.msg) + '</p>';
+    return h + '</div>';
+  }
   function makePlan() {
     var f = S.form, errs = [];
     if (!f.date) errs.push('Kies een wedstrijddatum.');
@@ -390,7 +418,7 @@
     S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Bijgesteld</b>' + esc(n) + '</div>'; });
     h += '<div class="card" style="margin:10px 0"><div class="row"><button class="btn primary" data-a="adapt">Pas schema aan op mijn data</button>' +
       '<label class="f" style="flex-direction:row;align-items:center;gap:6px">Export voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
-      '<button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
+      '<button class="btn primary" data-a="icu-send">Stuur naar Intervals.icu</button><button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
       '<span style="flex:1"></span>' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema</button>') + '</div>' +
       '<p class="muted small" style="margin:8px 0 0">Na elke upload past StokvisRunning het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
     h += '<div class="card" style="margin:10px 0"><div class="tag">Tempo\'s in dit schema</div><div class="tw"><table class="pace-t"><tbody><tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '</td><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '</td><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '</td><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '</td></tr></tbody></table></div></div>';
@@ -457,6 +485,7 @@
     h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : Store.kind === 'cloud' ? 'in je eigen account (alleen jij ziet het)' : 'alleen in deze browser. Open de app ingelogd in Claude om op te slaan in je account.') + '</p><div class="row">' +
       '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
       (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
+    h += icuCard();
     h += calCard();
     return h;
   }
@@ -515,6 +544,13 @@
       case 'cal-sync': calSync(true); break;
       case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
       case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
+      case 'icu-send': icuSync(true); break;
+      case 'icu-off': window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Ontkoppeld. Trainingen die al in Intervals.icu staan blijven daar staan.'); render(); break;
+      case 'icu-key': var ki = document.querySelector('[data-icu="key"]'); if (!ki || !ki.value.trim()) { toast('Plak eerst je API-sleutel.'); break; }
+        window.LCIcu.setKey(ki.value); ICU.state = 'bezig'; ICU.msg = ''; render();
+        window.LCIcu.test().then(function (who) { ICU.state = 'ok'; ICU.msg = 'Verbonden met Intervals.icu' + (typeof who === 'string' && who !== 'ok' ? ' (' + who + ')' : '') + '.'; toast(ICU.msg); render(); },
+          function (e) { window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Koppelen mislukt: ' + (e && e.message || 'fout')); render(); });
+        break;
       case 'adapt': adaptNow(); break;
       case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'ics': exportIcs(); break;
