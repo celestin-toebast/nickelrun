@@ -88,9 +88,58 @@
       });
     }).then(function (c) { busy = false; ls(K_ON, '1'); return c; }, function (e) { busy = false; throw e; });
   }
+  /* ---------- gelopen activiteiten ophalen ---------- */
+  var RUN_TYPES = { Run: 1, TrailRun: 1, VirtualRun: 1, Treadmill: 1 };
+  function listRuns(oldest, newest) {
+    return call('GET', '/activities?oldest=' + oldest + '&newest=' + newest).then(function (r) {
+      if (r.status !== 200 || !Array.isArray(r.body)) throw new Error('Activiteiten ophalen mislukt (' + r.status + ')');
+      return r.body.filter(function (a) { return a && RUN_TYPES[a.type] && a.distance > 0 && (a.moving_time || a.elapsed_time) > 0; });
+    });
+  }
+  function actCall(path) { // /api/v1/activity/... (niet onder /athlete/0)
+    return fetch('https://intervals.icu/api/v1/activity/' + path, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key()), Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; }, function () { return null; });
+  }
+  function startOf(a) {
+    var t = a.start_date ? Date.parse(/Z|[+-]\d\d:?\d\d$/.test(a.start_date) ? a.start_date : a.start_date + 'Z') : Date.parse(a.start_date_local);
+    return isFinite(t) ? Math.round(t / 1000) : NaN;
+  }
+  /* Zet een Intervals.icu-activiteit om naar de vorm van de app, met beste inspanningen (uit de meetreeksen)
+     en de rondes/stappen zoals je ze liep (uit de intervallen). */
+  function toAct(a, withDetail) {
+    var start = startOf(a), F = root.LCFit;
+    var meta = { sport: 'run', sub: a.type === 'TrailRun' ? 'trail' : a.type === 'Treadmill' || a.trainer ? 'treadmill' : '', start: start,
+      timer: a.moving_time, elapsed: a.elapsed_time, dist: a.distance, avgHr: a.average_heartrate, maxHr: a.max_heartrate,
+      asc: a.total_elevation_gain, name: a.name || '', src: 'icu' };
+    var base = function () {
+      var x = F.buildActivity([], meta); x.icu = a.id; return x;
+    };
+    if (!withDetail) return Promise.resolve(base());
+    return Promise.all([
+      actCall(encodeURIComponent(a.id) + '/streams?types=time,distance,heartrate,altitude'),
+      actCall(encodeURIComponent(a.id) + '?intervals=true')
+    ]).then(function (res) {
+      var st = res[0], det = res[1], get = {};
+      (Array.isArray(st) ? st : []).forEach(function (x) { if (x && x.type) get[x.type] = x.data; });
+      var act;
+      if (get.time && get.distance && get.time.length > 20) {
+        var samples = get.time.map(function (t, i) { return { ts: start + t, d: get.distance[i], hr: get.heartrate ? get.heartrate[i] : undefined, alt: get.altitude ? get.altitude[i] : undefined }; });
+        act = F.buildActivity(samples, meta);
+      } else act = base();
+      act.icu = a.id;
+      var iv = det && (det.icu_intervals || (det.intervals && det.intervals.icu_intervals));
+      if (Array.isArray(iv) && iv.length) {
+        act.laps = iv.filter(function (x) { return x && x.distance > 0 && (x.moving_time || x.elapsed_time) > 0; }).slice(0, 80).map(function (x) {
+          return { k: String(x.type || '').toLowerCase(), d: Math.round(x.distance), t: Math.round(x.moving_time || x.elapsed_time), hr: x.average_heartrate ? Math.round(x.average_heartrate) : 0 };
+        });
+      }
+      return act;
+    }, function () { return base(); });
+  }
+
   function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); if (!v) ls(K_ON, null); }
   function disconnect() { ls(K_KEY, null); ls(K_ON, null); }
 
-  var api = { configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
+  var api = { listRuns: listRuns, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCIcu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

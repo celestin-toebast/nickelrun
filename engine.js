@@ -558,7 +558,7 @@
         else if (diff < 0) st = 'missed'; else if (diff === 0) st = 'today'; else st = 'upcoming';
         var out = {}; for (var key in w) out[key] = w[key];
         out.state = st;
-        out.actual = list.length ? { km: km, dur: dur, pace: km > 0 ? dur / km : null, hr: hrs.length ? Math.round(hrs.reduce(function (t, a) { return t + a.avgHr; }, 0) / hrs.length) : 0 } : null;
+        out.actual = list.length ? { km: km, dur: dur, pace: km > 0 ? dur / km : null, hr: hrs.length ? Math.round(hrs.reduce(function (t, a) { return t + a.avgHr; }, 0) / hrs.length) : 0, laps: (list.find(function (a) { return a.laps && a.laps.length; }) || {}).laps || null } : null;
         return out;
       });
       return Object.assign({}, wk, { workouts: ws, actualKm: actualKm });

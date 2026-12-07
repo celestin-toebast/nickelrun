@@ -160,11 +160,39 @@
       for (var k = 0; k < S.acts.length; k++) { if (E.isDuplicate(S.acts[k], a)) { i = k; break; } }
       if (i >= 0) {
         var old = S.acts[i];
-        if (Object.keys(a.bests || {}).length > Object.keys(old.bests || {}).length) { touched[monthKey(old)] = 1; touched[monthKey(a)] = 1; S.acts[i] = a; upgraded++; } else dups++;
+        if (Object.keys(a.bests || {}).length > Object.keys(old.bests || {}).length || (a.laps && a.laps.length && !(old.laps && old.laps.length))) { touched[monthKey(old)] = 1; touched[monthKey(a)] = 1; S.acts[i] = a; upgraded++; } else dups++;
       } else { S.acts.push(a); touched[monthKey(a)] = 1; added++; }
     });
     S.acts.sort(function (a, b) { return a.start - b.start; });
     return { added: added, dups: dups, upgraded: upgraded, months: Object.keys(touched) };
+  }
+
+  /* ---------- ophalen uit Intervals.icu (Garmin → Intervals.icu → app) ---------- */
+  var K_IMP = 'sr:icu:lastImport';
+  async function icuImport(interactive) {
+    var I = window.LCIcu; if (!I || S.demo || !I.configured() || S.busyIcu) return;
+    S.busyIcu = true; if (interactive) toast('Runs ophalen uit Intervals.icu…');
+    try {
+      var t = today(), last = null; try { last = localStorage.getItem(K_IMP); } catch (e) { /* geen opslag */ }
+      var from = last ? E.ymd(E.addDays(E.parseYmd(last), -3)) : E.ymd(E.addDays(E.parseYmd(t), -120));
+      var list = await I.listRuns(from, t), found = [], detail = 0;
+      for (var i = 0; i < list.length; i++) {
+        var quick = await I.toAct(list[i], false), have = null;
+        for (var k = 0; k < S.acts.length; k++) if (E.isDuplicate(S.acts[k], quick)) { have = S.acts[k]; break; }
+        var needs = !have || !have.laps || !Object.keys(have.bests || {}).length;
+        // detail (beste inspanningen en rondes) alleen voor runs die het nog missen, en hooguit 40 per keer
+        found.push(needs && detail < 40 ? (detail++, await I.toAct(list[i], true)) : quick);
+      }
+      var res = mergeActs(found);
+      try { localStorage.setItem(K_IMP, t); } catch (e) { /* geen opslag */ }
+      if (res.added + res.upgraded > 0) {
+        await persist({ months: res.months });
+        if (S.plan) { var r = E.adaptPlan(S.plan, S.acts, S.profile, t); if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); } }
+      }
+      if (interactive || res.added) toast(res.added ? res.added + ' nieuwe run' + (res.added === 1 ? '' : 's') + ' uit Intervals.icu' + (res.upgraded ? ', ' + res.upgraded + ' aangevuld' : '') + '.' : res.upgraded ? res.upgraded + ' runs aangevuld met details.' : 'Geen nieuwe runs gevonden.');
+      render();
+    } catch (e) { if (interactive) toast('Ophalen mislukt: ' + (e && e.message || 'fout')); }
+    S.busyIcu = false;
   }
 
   /* ---------- downloaden ---------- */
@@ -262,7 +290,7 @@
         '<div class="row"><label class="f" style="flex:1">API-sleutel Intervals.icu<input type="password" autocomplete="off" data-icu="key" placeholder="plak hier je API-sleutel"></label><button class="btn" data-a="icu-key">Opslaan en testen</button></div></div>';
     }
     h += '<p class="muted small">Gekoppeld. ' + (I.wanted() ? 'Elke wijziging in je schema gaat vanzelf naar Intervals.icu.' : 'Tik op Nu versturen om je schema te sturen; daarna gaan wijzigingen vanzelf.') + ' Intervals.icu stuurt alleen de komende 7 dagen door naar Garmin, de rest volgt vanzelf.</p>';
-    h += '<div class="row"><button class="btn" data-a="icu-send">Nu versturen</button><button class="btn" data-a="icu-off">Ontkoppelen</button></div>';
+    h += '<div class="row"><button class="btn" data-a="icu-send">Nu versturen</button><button class="btn" data-a="icu-import">Runs ophalen</button><button class="btn" data-a="icu-off">Ontkoppelen</button></div>';
     if (ICU.state) h += '<p class="small" style="margin:8px 0 0">' + esc(ICU.state === 'bezig' ? 'Bezig met versturen…' : ICU.msg) + '</p>';
     return h + '</div>';
   }
@@ -314,12 +342,38 @@
     var d = E.parseYmd(w.date), act = w.actual;
     var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
     var ctl = withSteps ? editCtl(w) : '';
+    var lapsH = withSteps && act && act.laps && act.laps.length ? lapTable(w, act.laps) : '';
     var badge = w.period ? ' <span class="chip">' + esc(E.PERIOD[w.period].label) + '</span>' : w.ramp ? ' <span class="chip">opbouw</span>' : w.edited ? ' <span class="chip">aangepast</span>' : '';
     var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
     return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
       '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' + badge +
-      '<div class="small muted">' + esc(w.desc) + '</div>' + line + steps + ctl + '</div>' +
+      '<div class="small muted">' + esc(w.desc) + '</div>' + line + lapsH + steps + ctl + '</div>' +
       '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
+  }
+
+  /* ---------- gelopen per stap ---------- */
+  function flatSteps(steps) {
+    var out = [];
+    steps.forEach(function (s) { if (s.kind === 'repeat') { for (var i = 0; i < s.times; i++) out = out.concat(flatSteps(s.steps)); } else out.push(s); });
+    return out;
+  }
+  function lapTable(w, laps) {
+    var plan = flatSteps(w.steps), match = plan.length === laps.length && plan.length > 1;
+    var hitN = 0, workN = 0;
+    var rows = laps.map(function (l, i) {
+      var pace = l.d > 0 ? l.t / (l.d / 1000) : null, st = match ? plan[i] : null, mark = '';
+      if (st && pace && isFinite(st.lo) && isFinite(st.hi)) {
+        var lo = Math.min(st.lo, st.hi), hi = Math.max(st.lo, st.hi);
+        var ok = pace >= lo - 3 && pace <= hi + 3;
+        if (st.kind === 'work') { workN++; if (ok) hitN++; }
+        mark = ok ? '<span style="color:var(--ok)">✓</span>' : pace < lo ? '<span style="color:var(--warn)">sneller</span>' : '<span style="color:var(--warn)">langzamer</span>';
+      }
+      return '<tr><td>' + (i + 1) + '</td><td class="n">' + (l.d >= 1000 ? kmS(l.d / 1000) + ' km' : l.d + ' m') + '</td><td class="n">' + E.fmtTime(l.t) + '</td><td class="n">' + (pace ? E.fmtPace(pace) : '–') + '</td>' +
+        (match ? '<td class="n muted">' + (st && isFinite(st.lo) ? E.fmtPace(Math.min(st.lo, st.hi)) + '–' + E.fmtPace(Math.max(st.lo, st.hi)) : '–') + '</td><td>' + mark + '</td>' : '') + '<td class="n">' + (l.hr || '–') + '</td></tr>';
+    }).join('');
+    var head = '<tr><th>#</th><th class="n">Afstand</th><th class="n">Tijd</th><th class="n">Tempo</th>' + (match ? '<th class="n">Doel</th><th></th>' : '') + '<th class="n">Hs</th></tr>';
+    var sum = match && workN ? hitN + ' van ' + workN + ' tempo-stukken binnen het doel' : match ? 'Per stap vergeleken met het doel' : 'Per ronde (de rondes vallen niet samen met de stappen van de training)';
+    return '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;font-weight:600">Wat je liep · ' + esc(sum) + '</summary><div class="tw"><table class="small"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div></details>';
   }
 
   /* ---------- losse training aanpassen ---------- */
@@ -540,13 +594,14 @@
       if (L.errors.length) h += '<div class="notice bad"><b class="k">Niet gelukt</b><ul style="margin:4px 0 0;padding-left:18px">' + L.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' + (L.moreErrors ? '<div class="small muted">… en nog ' + L.moreErrors + ' meldingen</div>' : '') + '</div>';
       S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
     }
+    if (window.LCIcu && window.LCIcu.configured()) h += '<div class="notice ok" style="margin:14px 0"><b class="k">Intervals.icu</b>Je runs komen vanzelf binnen: Garmin → Intervals.icu → StokvisRunning, telkens als je de app opent. <button class="btn" style="margin-left:6px" data-a="icu-import">Nu ophalen</button></div>';
     h += '<details class="card" style="margin:14px 0"><summary style="cursor:pointer;font-weight:650">Hoe kom ik aan mijn Garmin-bestanden?</summary><ol class="small" style="padding-left:18px"><li><b>Hele lijst als CSV</b>: Garmin Connect (website) → Activiteiten → Alle activiteiten → scroll tot alles geladen is → <i>Exporteer CSV</i>. Snel, maar zonder detail per km; de fitheidsschatting is dan grover.</li><li><b>Per activiteit</b>: open de activiteit → tandwiel → <i>Origineel exporteren</i> (zip met .fit). Dit geeft de beste schatting.</li><li><b>Alles in één keer</b>: garmin.com → Account → Gegevensbeheer → <i>Je gegevens exporteren</i>. Je krijgt een e-mail met een zip (kan een dag duren); die kun je hier direct uploaden.</li></ol><p class="muted small" style="margin:0">Een directe koppeling met Garmin Connect is er bewust niet: Garmin geeft die API alleen aan goedgekeurde bedrijfspartners.</p></details>';
     h += '<div class="card"><h2>Activiteiten (' + S.acts.length + ' runs)</h2>';
     if (!S.acts.length) h += '<p class="muted">Nog niets geüpload.</p>';
     else {
       var rows = S.acts.slice().reverse().slice(0, 60);
       h += '<div class="tw"><table><thead><tr><th>Datum</th><th class="n">Afstand</th><th class="n">Tijd</th><th class="n">Tempo</th><th class="n">Hartslag</th><th>Bron</th></tr></thead><tbody>' + rows.map(function (a) {
-        return '<tr><td>' + esc(fmtD(E.actYmd(a))) + (a.name ? ' <span class="muted small">' + esc(a.name) + '</span>' : '') + '</td><td class="n">' + kmS(a.dist / 1000) + ' km</td><td class="n">' + E.fmtTime(a.dur) + '</td><td class="n">' + E.fmtPace(a.dur / (a.dist / 1000)) + '/km</td><td class="n">' + (a.avgHr || '–') + '</td><td class="muted small">' + esc(a.src === 'csv' ? 'CSV' : a.src === 'demo' ? 'demo' : a.src.toUpperCase()) + '</td></tr>';
+        return '<tr><td>' + esc(fmtD(E.actYmd(a))) + (a.name ? ' <span class="muted small">' + esc(a.name) + '</span>' : '') + '</td><td class="n">' + kmS(a.dist / 1000) + ' km</td><td class="n">' + E.fmtTime(a.dur) + '</td><td class="n">' + E.fmtPace(a.dur / (a.dist / 1000)) + '/km</td><td class="n">' + (a.avgHr || '–') + '</td><td class="muted small">' + esc(a.src === 'csv' ? 'CSV' : a.src === 'demo' ? 'demo' : a.src === 'icu' ? 'Intervals' : a.src.toUpperCase()) + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (S.acts.length > 60 ? '<p class="muted small">Laatste 60 van ' + S.acts.length + ' runs.</p>' : '');
     }
     return h + '</div>';
@@ -629,10 +684,11 @@
       case 'per-stop': setPeriod(null); break;
       case 'per-ext': var cp = E.activePeriod(S.plan, today()); if (cp) setPeriod({ mode: cp.mode, from: cp.from < today() ? today() : cp.from, to: E.ymd(E.addDays(E.parseYmd(cp.to), 7)) }); break;
       case 'icu-send': icuSync(true); break;
+      case 'icu-import': icuImport(true); break;
       case 'icu-off': window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Ontkoppeld. Trainingen die al in Intervals.icu staan blijven daar staan.'); render(); break;
       case 'icu-key': var ki = document.querySelector('[data-icu="key"]'); if (!ki || !ki.value.trim()) { toast('Plak eerst je API-sleutel.'); break; }
         window.LCIcu.setKey(ki.value); ICU.state = 'bezig'; ICU.msg = ''; render();
-        window.LCIcu.test().then(function (who) { ICU.state = 'ok'; ICU.msg = 'Verbonden met Intervals.icu' + (typeof who === 'string' && who !== 'ok' ? ' (' + who + ')' : '') + '.'; toast(ICU.msg); render(); },
+        window.LCIcu.test().then(function (who) { ICU.state = 'ok'; ICU.msg = 'Verbonden met Intervals.icu' + (typeof who === 'string' && who !== 'ok' ? ' (' + who + ')' : '') + '.'; toast(ICU.msg); render(); icuImport(true); },
           function (e) { window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Koppelen mislukt: ' + (e && e.message || 'fout')); render(); });
         break;
       case 'adapt': adaptNow(); break;
@@ -680,5 +736,7 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     render();
+    icuImport(false);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') icuImport(false); });
   })();
 })();

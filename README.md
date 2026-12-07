@@ -25,6 +25,8 @@ Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Account
 
 Trainingen gaan met tempodoel (bereik per stap) naar Intervals.icu en vandaar naar je horloge. Intervals.icu stuurt alleen de komende 7 dagen door; de rest volgt vanzelf. Wijzigt het schema, dan worden de trainingen bijgewerkt en weggevallen trainingen verwijderd. De sleutel staat alleen in de browser van dit toestel.
 
+Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → app), telkens als je de app opent: met beste inspanningen en per stap je tempo naast het doel (Schema → training → Wat je liep).
+
 ## Schema aanpassen
 - Per training (Schema → week → Aanpassen): verplaatsen binnen de week (staat er al een training, dan wisselen ze), rustig maken, korter (2/3), overslaan, of terug naar het origineel.
 - Per week: loopdagen aan/uit en de dag van de lange duurloop. Losse aanpassingen in die week vervallen dan.
