@@ -333,7 +333,14 @@
       var wk = { idx: wi, start: ymd(mon), kind: kind, phase: phase, targetKm: Math.round(vol * 10) / 10, workouts: [] };
       var parity = wi % 2 === 0;
       if (kind === 'race') wk.workouts = raceWeek(mon, raceD, days, vol, S, P, G, spec, goalPace, predPace);
-      else wk.workouts = genWeek(mon, days, longDay, n, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi]);
+      else {
+        var ov = spec.weekDays && spec.weekDays[wi], wd = days, wl = longDay;
+        if (ov && ov.days && ov.days.length >= 2) {
+          wd = ov.days.slice().sort(function (a, b) { return a - b; });
+          wl = wd.indexOf(ov.longDay) >= 0 ? ov.longDay : wd[wd.length - 1];
+        }
+        wk.workouts = genWeek(mon, wd, wl, wd.length, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi], !!(ov && ov.days && ov.days.length >= 2));
+      }
       wk.workouts.forEach(function (w) {
         w.km = Math.round(stepsKm(w.steps, (P.easySlow + P.easyFast) / 2) * 10) / 10;
         w.desc = describe(w.steps);
@@ -354,7 +361,7 @@
     };
   }
 
-  function genWeek(mon, days, longDay, n, kind, phase, V, p, parity, S, P, G, spec, goalPace, v0, wi, longTarget) {
+  function genWeek(mon, days, longDay, n, kind, phase, V, p, parity, S, P, G, spec, goalPace, v0, wi, longTarget, force) {
     var numQ = kind === 'recovery' ? 1 : kind === 'taper' ? 1 : (phase === 'base' ? 1 : (n <= 3 ? 1 : n === 4 ? (v0 < 30 ? 1 : 2) : 2));
     var roles = placeRoles(days, longDay, numQ);
     var sc = kind === 'recovery' ? 0.6 : kind === 'taper' ? 0.6 : 1;
@@ -378,7 +385,11 @@
     longKm = longKm >= 15 ? Math.round(longKm) : roundHalf(longKm);
     var easyDays = days.filter(function (d) { return roles[d] === 'E'; });
     var rem = V - longKm - qKm;
-    var keepN = Math.max(0, Math.min(easyDays.length, Math.floor(rem / 3)));
+    if (force && rem < 3 * easyDays.length) {
+      longKm = roundHalf(Math.max(4, V * 0.35, longKm - (3 * easyDays.length - rem)));
+      rem = V - longKm - qKm;
+    }
+    var keepN = force ? easyDays.length : Math.max(0, Math.min(easyDays.length, Math.floor(rem / 3)));
     var dropped = {};
     easyDays.slice(keepN).forEach(function (d) { dropped[d] = true; });
     easyDays = easyDays.slice(0, keepN);
@@ -505,9 +516,24 @@
       }
       return wk;
     });
-    fresh.created = plan.created; fresh.warnings = plan.warnings;
+    fresh.created = plan.created; fresh.warnings = plan.warnings; fresh.scale = scale;
     fresh.log = (plan.log || []).concat([{ date: todayStr, notes: changes }]);
     return { plan: fresh, changes: changes };
+  }
+
+  /* Andere loopdagen voor één week. Alleen die week wordt opnieuw opgebouwd; de rest van het schema blijft staan. */
+  function setWeekDays(plan, idx, days, longDay, todayStr) {
+    var spec = JSON.parse(JSON.stringify(plan.spec)), today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
+    spec.weekDays = spec.weekDays || {};
+    spec.weekDays[idx] = { days: days.slice().sort(function (a, b) { return a - b; }), longDay: longDay };
+    var fresh = buildPlan(spec, { vdot: plan.vdot }, todayStr, { startMon: plan.startMon, curIdx: cur, scale: plan.scale || 1, keepPast: true, log: plan.log });
+    var old = plan.weeks[idx], nw = fresh.weeks[idx];
+    var keep = idx === cur ? old.workouts.filter(function (w) { return parseYmd(w.date) < today; }) : [];
+    var add = nw.workouts.filter(function (w) { return idx !== cur || parseYmd(w.date) >= today; });
+    var all = keep.concat(add), out = Object.assign({}, plan, { spec: spec });
+    out.weeks = plan.weeks.slice();
+    out.weeks[idx] = Object.assign({}, nw, { workouts: all, plannedKm: Math.round(all.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10 });
+    return out;
   }
 
   /* ---------- export: .ics ---------- */
@@ -612,7 +638,7 @@
     estimateFitness: estimateFitness, estimateMaxHr: estimateMaxHr, loadOf: loadOf, weeklySeries: weeklySeries,
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
-    stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles,
+    stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

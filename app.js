@@ -355,6 +355,31 @@
     return h;
   }
 
+  function weekDaysRow(plan, wk, cur) {
+    if (wk.idx < cur || wk.kind === 'race') return '';
+    var base = plan.spec.days, ov = plan.spec.weekDays && plan.spec.weekDays[wk.idx];
+    var cur7 = ov ? ov.days : (wk.workouts.length ? wk.workouts.map(function (w) { return (E.parseYmd(w.date).getDay() + 6) % 7; }) : base);
+    var mon = E.parseYmd(wk.start), t = E.parseYmd(today());
+    var h = '<div class="wkdays"><div class="small muted" style="font-weight:600;margin:6px 0">Loopdagen deze week' + (ov ? ' <span class="muted">(aangepast)</span>' : '') + '</div><div class="days">';
+    E.DOW.forEach(function (d, i) {
+      var past = E.addDays(mon, i) < t, on = cur7.indexOf(i) >= 0;
+      h += '<button type="button" data-a="wkday" data-w="' + wk.idx + '" data-d="' + i + '" aria-pressed="' + on + '"' + (past ? ' disabled style="opacity:.4"' : '') + '>' + esc(d) + '</button>';
+    });
+    h += '</div>';
+    if (ov && wk.plannedKm > wk.targetKm * 1.1) h += '<div class="notice" style="margin:8px 0"><b class="k">Let op</b>Met deze dagen kom je op ' + kmS(wk.plannedKm) + ' km, meer dan het weekdoel van ' + kmS(wk.targetKm) + ' km. De lange duurloop is daarvoor korter gemaakt. Laat liever een dag vallen als je het rustig wilt opbouwen.</div>';
+    return h + '<p class="muted small" style="margin:6px 0 10px">Tik op een dag om hem aan of uit te zetten. Alleen deze week wordt opnieuw ingedeeld, het volume blijft gelijk.</p></div>';
+  }
+  function toggleWeekDay(w, d) {
+    var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
+    var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
+    var i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d);
+    if (days.length < 2) { toast('Minimaal 2 loopdagen per week.'); return; }
+    if (days.length > 6) { toast('Maximaal 6 loopdagen per week, je hebt rust nodig.'); return; }
+    var longDay = ov && days.indexOf(ov.longDay) >= 0 ? ov.longDay : (days.indexOf(plan.spec.longDay) >= 0 ? plan.spec.longDay : days.slice().sort(function (a, b) { return a - b; }).pop());
+    S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w;
+    persist({ plan: true }); render();
+    if (days.length < 3) toast('Let op: met 2 loopdagen wordt elke training langer en zwaarder.');
+  }
   function viewSchema() {
     if (!S.plan) return viewPlanForm();
     var t = today(), plan = E.annotate(S.plan, S.acts, t), cur = E.currentWeekIdx(S.plan, t), P = plan.paces;
@@ -375,9 +400,9 @@
     plan.weeks.forEach(function (wk) {
       var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
       var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
-      h += '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur ? ' open' : '') + '><summary><div><b>Week ' + (wk.idx + 1) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + (isCur ? ' · deze week' : '') + '</span></div>' +
+      h += '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>Week ' + (wk.idx + 1) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + (isCur ? ' · deze week' : '') + '</span></div>' +
         '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
-        wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
+        weekDaysRow(S.plan, wk, cur) + wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
     });
     return h;
   }
@@ -491,6 +516,7 @@
       case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
       case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
       case 'adapt': adaptNow(); break;
+      case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'ics': exportIcs(); break;
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
