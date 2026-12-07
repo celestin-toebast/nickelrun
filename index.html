@@ -114,6 +114,16 @@ nav.tabs button[aria-current=page]{background:var(--surface-2);color:var(--accen
 }
 @media (max-width:560px){.wo{grid-template-columns:48px 1fr}.wo .st{grid-column:2}h1{font-size:21px}.big{font-size:28px}}
 input,select,textarea{font-size:16px}
+/* kerstsfeer (1 dec t/m 6 jan, uit te zetten bij Instellingen) */
+body.xmas{--accent:#c8102e;--series-1:#c8102e;--long:#c8102e;--ok:#1d7a3b;--bg:#fbf8f3}
+@media (prefers-color-scheme:dark){body.xmas{--accent:#ff5a6e;--series-1:#ff5a6e;--long:#ff5a6e;--ok:#5bd17d;--bg:#101614}}
+body.xmas header.top{border-bottom:0;box-shadow:0 1px 0 var(--line)}
+body.xmas header.top::after{content:"";display:block;height:6px;background:radial-gradient(circle at 6px 3px,#c8102e 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 18px 3px,#1d7a3b 2.6px,transparent 3px) 0 0/36px 6px,radial-gradient(circle at 30px 3px,#e8b100 2.6px,transparent 3px) 0 0/36px 6px;animation:twinkle 2.4s steps(2) infinite}
+@keyframes twinkle{50%{filter:brightness(1.35) saturate(1.2)}}
+body.xmas .card{position:relative}
+body.xmas .xmas-hat{font-size:15px;margin-left:2px}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:4}
+.xmas-banner{background:linear-gradient(90deg,#1d7a3b,#c8102e);color:#fff;border-radius:14px;padding:12px 16px;margin:16px 0 0;font-weight:600}
 </style>
 </head>
 <body>
