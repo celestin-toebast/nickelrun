@@ -331,27 +331,48 @@
   function stepLines(steps, sub) {
     var out = '';
     steps.forEach(function (s) {
-      if (s.kind === 'repeat') { out += '<li class="' + (sub ? 'sub2' : '') + '"><b>' + s.times + '× herhalen</b></li>' + stepLines(s.steps, true); return; }
+      if (s.kind === 'repeat') { out += '<li class="rep">' + s.times + '× herhalen</li>' + stepLines(s.steps, true); return; }
       var d = s.dist ? (s.dist >= 2000 ? kmS(s.dist / 1000) + ' km' : s.dist + ' m') : E.fmtDur(s.dur);
       var name = { warmup: 'Inlopen', cooldown: 'Uitlopen', easy: 'Rustig', recover: 'Herstel', work: 'Tempo' }[s.kind] || 'Stap';
-      out += '<li class="' + (sub ? 'sub2' : '') + '">' + name + ' · ' + d + ' · <span class="muted">' + E.fmtPace(s.lo) + '–' + E.fmtPace(s.hi) + '/km</span></li>';
+      out += '<li class="' + (sub ? 'sub2' : '') + '"><span>' + name + ' · ' + d + '</span><b>' + E.fmtPace(Math.min(s.lo, s.hi)) + '–' + E.fmtPace(Math.max(s.lo, s.hi)) + '</b></li>';
     });
     return out;
   }
+  function stepTxt(st) {
+    var d = st.dist ? (st.dist >= 1000 ? kmS(st.dist / 1000) + ' km' : st.dist + ' m') : E.fmtDur(st.dur);
+    return d + ' op ' + E.fmtPace(st.pace || (st.lo + st.hi) / 2) + '/km';
+  }
+  function keyLine(w) { // de kern van de training in één regel
+    var rep = w.steps.find(function (s) { return s.kind === 'repeat'; }), work = w.steps.find(function (s) { return s.kind === 'work'; });
+    var calm = w.steps.find(function (s) { return s.kind === 'easy'; });
+    if ((w.type === 'easy' || w.type === 'long') && calm) {
+      var base = 'Rustig ' + E.fmtPace(Math.min(calm.lo, calm.hi)) + '–' + E.fmtPace(Math.max(calm.lo, calm.hi)) + '/km';
+      if (rep) return base + ' + ' + rep.times + '× versnellen';
+      if (work) return base + ', eind ' + stepTxt(work);
+      return base;
+    }
+    if (rep) { var ws = rep.steps.find(function (x) { return x.kind === 'work'; }) || rep.steps[0]; return rep.times + '× ' + stepTxt(ws); }
+    if (work) return stepTxt(work);
+    var e = w.steps[0]; return 'Rustig ' + E.fmtPace(Math.min(e.lo, e.hi)) + '–' + E.fmtPace(Math.max(e.lo, e.hi)) + '/km';
+  }
   function workoutCard(w, withSteps) {
-    var d = E.parseYmd(w.date), act = w.actual;
-    var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
-    var ctl = withSteps ? editCtl(w) : '';
-    var ch = w.state === 'today' ? cheer(w) : '';
-    var lapsH = withSteps && act && act.laps && act.laps.length ? lapTable(w, act.laps) : '';
-    var ana = act && (w.state === 'done' || w.state === 'partial') ? E.analyzeWorkout(w, maxHr()) : null;
-    var anaH = ana ? '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;font-weight:600">' + scoreChip(ana) + ' Analyse</summary><ul class="small" style="margin:4px 0 0;padding-left:18px">' + ana.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '';
-    var badge = w.period ? ' <span class="chip">' + esc(E.PERIOD[w.period].label) + '</span>' : w.ramp ? ' <span class="chip">opbouw</span>' : w.edited ? ' <span class="chip">aangepast</span>' : '';
-    var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
-    return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
-      '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' + badge +
-      '<div class="small muted">' + esc(w.desc) + '</div>' + line + anaH + lapsH + steps + ctl + ch + '</div>' +
-      '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
+    var d = E.parseYmd(w.date), act = w.actual, st = w.state || 'upcoming';
+    var ana = act && (st === 'done' || st === 'partial') ? E.analyzeWorkout(w, maxHr()) : null;
+    var badge = w.period ? '<span class="chip">' + esc(E.PERIOD[w.period].label) + '</span>' : w.ramp ? '<span class="chip">opbouw</span>' : w.edited ? '<span class="chip">aangepast</span>' : '';
+    var right = ana ? scoreChip(ana, true) : '<span class="st ' + esc(st) + '">' + esc(STATE_LABEL[st]) + '</span>';
+    var sum = '<summary><div class="wd"><span>' + esc(E.DOW[w.dow]) + '</span><b>' + d.getDate() + '</b></div>' +
+      '<div class="wm"><div class="t">' + esc(w.title) + '</div><div class="k">' + esc(keyLine(w)) + '</div>' +
+      (act ? '<div class="g">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · ♥ ' + act.hr : '') + '</div>' : '') +
+      (badge ? '<div style="margin-top:4px">' + badge + '</div>' : '') + '</div>' +
+      '<div class="wr"><div class="km">' + kmS(w.km) + '<small> km</small></div>' + right + '</div></summary>';
+    if (!withSteps) return '<div class="wo ' + esc(w.type) + '">' + sum.replace('<summary>', '<div class="ws">').replace('</summary>', '</div>') + '</div>';
+    var body = '';
+    if (st === 'today') body += cheer(w);
+    if (ana) body += '<div class="sec"><div class="sh">Analyse ' + scoreChip(ana) + '</div><ul class="notes">' + ana.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>';
+    if (act && act.laps && act.laps.length) body += lapTable(w, act.laps);
+    body += '<div class="sec"><div class="sh">Stappen</div><ul class="steps">' + stepLines(w.steps) + '</ul></div>';
+    body += editCtl(w);
+    return '<details class="wo ' + esc(w.type) + '"' + (st === 'today' && !act ? ' open' : '') + '>' + sum + '<div class="wb">' + body + '</div></details>';
   }
 
   /* ---------- succeswens van Célestin voor Nikki ---------- */
@@ -454,9 +475,14 @@
     var L = xmasOn() ? XMAS_CHEER.concat(CHEER) : winterOn() ? WINTER_CHEER.concat(CHEER) : CHEER;
     return '<div class="notice ok" style="margin:8px 0 0"><b class="k">' + (xmasOn() ? '🎄' : winterOn() ? '❄️' : '💛') + '</b>' + esc(L[h % L.length]) + ' <span class="muted">– Célestin</span></div>';
   }
+  function notesBox() {
+    if (!S.notes.length) return '';
+    return '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(S.notes[0]) + (S.notes.length > 1 ? ' <span class="muted">(+' + (S.notes.length - 1) + ' meer bij Instellingen → Schema beheren)</span>' : '') + ' <button class="x" data-a="notes-x" aria-label="Sluiten">✕</button></div>';
+  }
   function maxHr() { if (S.profile.maxHr) return S.profile.maxHr; var m = E.estimateMaxHr(S.acts, { maxHr: null }); return m && m !== 190 ? m : null; }
-  function scoreChip(a) {
-    var c = a.score >= 90 ? 'ok' : a.score >= 75 ? 'ok' : a.score >= 60 ? 'warn' : 'bad';
+  function scoreChip(a, small) {
+    var c = a.score >= 75 ? 'ok' : a.score >= 60 ? 'warn' : 'bad';
+    if (small) return '<span class="score" style="background:var(--' + c + ')" title="' + esc(a.label) + '">' + a.score + '</span>';
     return '<span class="chip" style="border-color:var(--' + c + ');color:var(--' + c + ');font-weight:700">' + a.score + ' · ' + esc(a.label) + '</span>';
   }
   function lastDone(ann) {
@@ -487,7 +513,7 @@
     }).join('');
     var head = '<tr><th>#</th><th class="n">Afstand</th><th class="n">Tijd</th><th class="n">Tempo</th>' + (match ? '<th class="n">Doel</th><th></th>' : '') + '<th class="n">Hs</th></tr>';
     var sum = match && workN ? hitN + ' van ' + workN + ' tempo-stukken binnen het doel' : match ? 'Per stap vergeleken met het doel' : 'Per ronde (de rondes vallen niet samen met de stappen van de training)';
-    return '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;font-weight:600">Wat je liep · ' + esc(sum) + '</summary><div class="tw"><table class="small"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div></details>';
+    return '<div class="sec"><div class="sh">Wat je liep</div><div class="small muted" style="margin-bottom:4px">' + esc(sum) + '</div><div class="tw"><table class="small"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div></div>';
   }
 
   /* ---------- losse training aanpassen ---------- */
@@ -500,16 +526,17 @@
       if (dd < t || dd === w.date) continue;
       days += '<button type="button" data-a="wo-edit" data-o="' + orig + '" data-x="move" data-to="' + dd + '">' + esc(E.DOW[i]) + ' ' + E.parseYmd(dd).getDate() + '</button>';
     }
-    h += '<details class="edit" style="margin-top:4px"><summary class="small" style="cursor:pointer;color:var(--accent);font-weight:600">Aanpassen</summary><div style="padding:6px 0 2px">';
-    if (days) h += '<div class="small muted" style="font-weight:600;margin-bottom:4px">Verplaatsen naar (staat daar al een training, dan wisselen ze om)</div><div class="days">' + days + '</div>';
-    h += '<div class="row" style="margin-top:8px">';
+    h += '<div class="sec"><div class="sh">Aanpassen</div>';
+    h += '<div class="row">';
     if (!w.period) {
       if (w.edited !== 'easy' && w.type !== 'easy') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="easy">Maak rustig</button>';
       if (w.edited !== 'short') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
     }
     h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="skip">Overslaan</button>';
     if (w.edited) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
-    return h + '</div></div></details>';
+    h += '</div>';
+    if (days) h += '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar (staat daar al een training, dan wisselen ze om):</div><div class="days">' + days + '</div>';
+    return h + '</div>';
   }
   function editWo(orig, act, to) {
     if (!S.plan) return;
@@ -556,8 +583,9 @@
     var weekly = E.weeklySeries(S.acts, S.profile, t, 12), cur = weekly[weekly.length - 1];
     var avg4 = E.recentAvgKm(S.acts, t, 4);
     var h = xmasBanner() + '<h1>' + (S.profile.name ? 'Hallo ' + esc(S.profile.name.split(' ')[0]) : 'Overzicht') + '</h1>';
-    h += '<p class="sub">Deze week: <b>' + kmS(cur.km) + ' km</b> in ' + cur.runs + (cur.runs === 1 ? ' run' : ' runs') + ' · gemiddeld ' + kmS(avg4) + ' km per week over de afgelopen 4 weken.</p>';
-    S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
+    var curWk = ann ? ann.weeks[E.currentWeekIdx(S.plan, t)] : null;
+    h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + kmS(cur.km) + (curWk ? '<small> / ' + kmS(curWk.plannedKm || 0) + ' km</small>' : '<small> km</small>') + '</b></div><div class="tile"><span>Runs</span><b>' + cur.runs + '</b></div><div class="tile"><span>Gemiddeld</span><b>' + kmS(avg4) + '<small> km</small></b></div></div>';
+    h += notesBox();
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
@@ -565,8 +593,8 @@
     h += '<div class="grid g2">';
     if (ann) {
       var nw = nextWorkout(ann);
-      h += '<div class="card"><div class="tag">' + (nw && nw.state === 'today' ? 'Vandaag' : 'Eerstvolgende training') + '</div>';
-      if (nw) h += '<h2 style="margin-top:4px">' + esc(nw.title) + ' · ' + kmS(nw.km) + ' km</h2><p class="muted small" style="margin:0 0 6px">' + esc(fmtD(nw.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><ul class="steps">' + stepLines(nw.steps) + '</ul>' + cheer(nw);
+      h += '<div class="card herocard"><div class="tag">' + (nw && nw.state === 'today' ? 'Vandaag' : 'Eerstvolgende training') + '</div>';
+      if (nw) h += '<h2 class="hero">' + esc(nw.title) + '</h2><p class="heromet"><b>' + kmS(nw.km) + ' km</b> · ' + esc(fmtD(nw.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><div class="k" style="margin-bottom:8px">' + esc(keyLine(nw)) + '</div><ul class="steps">' + stepLines(nw.steps) + '</ul>' + cheer(nw);
       else h += '<p>Geen geplande trainingen meer in dit schema.</p>';
       h += '</div>';
     } else {
@@ -576,6 +604,7 @@
       var ld = lastDone(ann), la = ld && E.analyzeWorkout(ld, maxHr());
       if (la) h += '<div class="card"><div class="tag">Laatste training · ' + esc(fmtD(ld.date)) + '</div><h2 style="margin-top:4px">' + esc(ld.title) + ' ' + scoreChip(la) + '</h2><ul class="small" style="margin:4px 0 0;padding-left:18px">' + la.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul><p class="muted small" style="margin:6px 0 0">Score: 35% afstand, 65% tempo' + (la.perStep ? ' per stap' : '') + '; bij rustige lopen telt een hoge hartslag mee.</p></div>';
     }
+    h += '</div><details class="more"><summary>Fitheid, belasting en grafieken</summary><div class="grid g2" style="margin-top:12px">';
     // fitheid
     h += '<div class="card"><div class="tag">Fitheid (VDOT)</div>';
     if (fit.vdot) {
@@ -614,7 +643,7 @@
     var trend = E.fitnessTrend(S.acts, S.profile, t, 12);
     var pts = trend.map(function (p) { return { label: fmtD(p.date, { day: 'numeric', month: 'short' }), value: p.vdot, tip: fmtD(p.date, { day: 'numeric', month: 'long' }) + ': VDOT ' + (p.vdot ? String(p.vdot).replace('.', ',') : 'geen inspanning') }; });
     h += '<div class="card" style="margin-top:14px"><h2>Fitheid in de tijd (VDOT)</h2><p class="muted small" style="margin:0 0 6px">Elk punt is je beste inspanning uit de 6 weken ervoor. Een gat betekent: geen snelle run in die periode.</p><div class="chart" id="ch-line"><div class="cb">' + C.line(pts, { label: 'VDOT per week' }) + '</div></div>' +
-      C.table(['Datum', 'VDOT'], trend.map(function (p) { return [fmtD(p.date, { day: 'numeric', month: 'short' }), p.vdot ? String(p.vdot).replace('.', ',') : '–']; })) + '</div>';
+      C.table(['Datum', 'VDOT'], trend.map(function (p) { return [fmtD(p.date, { day: 'numeric', month: 'short' }), p.vdot ? String(p.vdot).replace('.', ',') : '–']; })) + '</div></details>';
     return h;
   }
 
@@ -664,9 +693,8 @@
     var t = today(), plan = E.annotate(S.plan, S.acts, t), cur = E.currentWeekIdx(S.plan, t), P = plan.paces;
     var daysLeft = E.dayDiff(E.parseYmd(t), E.parseYmd(plan.raceDate));
     var h = '<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
-      '<p class="sub">' + (daysLeft >= 0 ? 'Nog ' + daysLeft + ' dagen (' + Math.ceil(daysLeft / 7) + ' weken)' : 'De wedstrijd is geweest') + ' · VDOT ' + String(plan.vdot).replace('.', ',') + ' · voorspelde tijd ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p></div></div>';
-    plan.warnings.forEach(function (w) { h += '<div class="notice"><b class="k">Let op</b>' + esc(w) + '</div>'; });
-    S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Bijgesteld</b>' + esc(n) + '</div>'; });
+      '<p class="sub">' + (daysLeft >= 0 ? 'Nog <b>' + daysLeft + ' dagen</b>' : 'De wedstrijd is geweest') + ' · voorspeld ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p></div></div>';
+    h += notesBox();
     var pr = E.activePeriod(S.plan, t), I = window.LCIcu, synced = I && I.configured() && I.wanted();
     if (pr) h += periodCard();
     h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)], ['Marathon', E.fmtPace(P.M)], ['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]].map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
@@ -675,9 +703,9 @@
     function weekHtml(wk) {
       var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
       var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
-      return '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>Week ' + (wk.idx + 1) + '</b> · ' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '<span class="muted"> · ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + (isCur ? ' · deze week' : '') + '</span></div>' +
+      return '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>' + (isCur ? 'Deze week' : 'Week ' + (wk.idx + 1)) + '</b> <span class="muted">' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</span><div class="small muted">' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</div></div>' +
         '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
-        weekDaysRow(S.plan, wk, cur) + wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + '</details>';
+        wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + (function () { var r = weekDaysRow(S.plan, wk, cur); return r ? '<details class="wkedit"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>' : ''; })() + '</details>';
     }
     rest.forEach(function (wk) { h += weekHtml(wk); });
     if (past.length) h += '<details class="pastwk"' + (S.openWk != null && S.openWk < cur ? ' open' : '') + '><summary>Eerdere weken (' + past.length + ')</summary>' + past.slice().reverse().map(weekHtml).join('') + '</details>';
@@ -822,6 +850,7 @@
       case 'per-set': var pf = S.perForm || {}; setPeriod({ mode: pf.mode || 'rustig', from: pf.from || today(), to: pf.to || null }); break;
       case 'per-stop': setPeriod(null); break;
       case 'per-ext': var cp = E.activePeriod(S.plan, today()); if (cp) setPeriod({ mode: cp.mode, from: cp.from < today() ? today() : cp.from, to: E.ymd(E.addDays(E.parseYmd(cp.to), 7)) }); break;
+      case 'notes-x': S.notes = []; render(); break;
       case 'icu-send': icuSync(true); break;
       case 'icu-import': icuImport(true); break;
       case 'season': try { localStorage.setItem('sr:season', b.getAttribute('data-v')); localStorage.removeItem('sr:xmas'); } catch (e) { /* geen opslag */ } applyXmas(); render(); break;
