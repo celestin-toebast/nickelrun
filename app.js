@@ -342,6 +342,7 @@
     var d = E.parseYmd(w.date), act = w.actual;
     var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
     var ctl = withSteps ? editCtl(w) : '';
+    var ch = w.state === 'today' ? cheer(w) : '';
     var lapsH = withSteps && act && act.laps && act.laps.length ? lapTable(w, act.laps) : '';
     var ana = act && (w.state === 'done' || w.state === 'partial') ? E.analyzeWorkout(w, maxHr()) : null;
     var anaH = ana ? '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;font-weight:600">' + scoreChip(ana) + ' Analyse</summary><ul class="small" style="margin:4px 0 0;padding-left:18px">' + ana.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '';
@@ -349,10 +350,31 @@
     var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
     return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
       '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' + badge +
-      '<div class="small muted">' + esc(w.desc) + '</div>' + line + anaH + lapsH + steps + ctl + '</div>' +
+      '<div class="small muted">' + esc(w.desc) + '</div>' + line + anaH + lapsH + steps + ctl + ch + '</div>' +
       '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
   }
 
+  /* ---------- succeswens van Célestin voor Nikki ---------- */
+  var CHEER = [
+    'Succes vandaag, Nikki! Je kunt dit.',
+    'Veel plezier met je run! Ik ben trots op je.',
+    'Zet hem op, Nikki! Eén stap tegelijk.',
+    'Succes! Denk eraan: rustig is echt rustig.',
+    'Je doet het super. Geniet van deze run!',
+    'Hup Nikki! Elke kilometer telt.',
+    'Succes met je training, je wordt steeds sterker.',
+    'Lekker lopen vandaag! Ik denk aan je.',
+    'Je hebt dit vaker gedaan, je kunt het nu ook. Succes!',
+    'Schoenen aan en gaan! Succes, Nikki.',
+    'Adem, ontspan, loop. Je doet het geweldig.',
+    'Succes! Na deze run ben je weer een stukje dichter bij je doel.'
+  ];
+  function isNikki() { return /^\s*nik+i/i.test(S.profile.name || ''); }
+  function cheer(w) {
+    if (!isNikki() || !w) return '';
+    var h = 0; for (var i = 0; i < w.date.length; i++) h = (h * 31 + w.date.charCodeAt(i)) >>> 0;
+    return '<div class="notice ok" style="margin:8px 0 0"><b class="k">💛</b>' + esc(CHEER[h % CHEER.length]) + ' <span class="muted">– Célestin</span></div>';
+  }
   function maxHr() { if (S.profile.maxHr) return S.profile.maxHr; var m = E.estimateMaxHr(S.acts, { maxHr: null }); return m && m !== 190 ? m : null; }
   function scoreChip(a) {
     var c = a.score >= 90 ? 'ok' : a.score >= 75 ? 'ok' : a.score >= 60 ? 'warn' : 'bad';
@@ -465,7 +487,7 @@
     if (ann) {
       var nw = nextWorkout(ann);
       h += '<div class="card"><div class="tag">' + (nw && nw.state === 'today' ? 'Vandaag' : 'Eerstvolgende training') + '</div>';
-      if (nw) h += '<h2 style="margin-top:4px">' + esc(nw.title) + ' · ' + kmS(nw.km) + ' km</h2><p class="muted small" style="margin:0 0 6px">' + esc(fmtD(nw.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><ul class="steps">' + stepLines(nw.steps) + '</ul>';
+      if (nw) h += '<h2 style="margin-top:4px">' + esc(nw.title) + ' · ' + kmS(nw.km) + ' km</h2><p class="muted small" style="margin:0 0 6px">' + esc(fmtD(nw.date, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><ul class="steps">' + stepLines(nw.steps) + '</ul>' + cheer(nw);
       else h += '<p>Geen geplande trainingen meer in dit schema.</p>';
       h += '</div>';
     } else {
@@ -754,6 +776,12 @@
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     render();
     icuImport(false).then(function () { icuSync(false); });
+    try {
+      if (isNikki() && S.plan && localStorage.getItem('sr:cheer') !== today()) {
+        var tw = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === today()) tw = w; }); });
+        if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
+      }
+    } catch (e) { /* niets */ }
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') icuImport(false); });
   })();
 })();
