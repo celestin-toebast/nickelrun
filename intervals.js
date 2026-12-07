@@ -16,10 +16,11 @@
   /* ---------- workout naar Intervals.icu-tekst ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function pace(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + pad(s % 60); }
+  /* Eén doeltempo per stap. Met een bereik (5:00-5:30/km) kwam er op het horloge geen tempodoel aan;
+     met één tempo wel (getest 7 dec). Intervals.icu maakt er zelf een bereik van (instelling Snelheidsbereik). */
   function paceRange(st) {
-    var lo = Math.min(st.lo, st.hi), hi = Math.max(st.lo, st.hi);
-    if (!isFinite(lo) || !isFinite(hi)) return isFinite(st.pace) ? pace(st.pace) + '/km Pace' : '';
-    return (pace(lo) === pace(hi) ? pace(lo) : pace(lo) + '-' + pace(hi)) + '/km Pace';
+    var p = isFinite(st.pace) ? st.pace : (isFinite(st.lo) && isFinite(st.hi) ? (st.lo + st.hi) / 2 : NaN);
+    return isFinite(p) ? pace(p) + '/km Pace' : '';
   }
   function len(st) {
     if (st.dist) return String(Math.round(st.dist) / 1000) + 'km'; // nooit "m": dat betekent minuten

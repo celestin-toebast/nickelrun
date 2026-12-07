@@ -23,7 +23,7 @@ Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Account
 2. Kopieer je API-sleutel: Instellingen > Developer Settings.
 3. In de app: Instellingen > Intervals.icu → Garmin, plak de sleutel. Daarna: Schema > **Stuur naar Intervals.icu**.
 
-Trainingen gaan met tempodoel (bereik per stap) naar Intervals.icu en vandaar naar je horloge. Intervals.icu stuurt alleen de komende 7 dagen door; de rest volgt vanzelf. Wijzigt het schema, dan worden de trainingen bijgewerkt en weggevallen trainingen verwijderd. De sleutel staat alleen in de browser van dit toestel.
+Trainingen gaan met één doeltempo per stap (Intervals.icu maakt er een bereik van via Snelheidsbereik) naar Intervals.icu en vandaar naar je horloge. Intervals.icu stuurt alleen de komende 7 dagen door; de rest volgt vanzelf. Wijzigt het schema, dan worden de trainingen bijgewerkt en weggevallen trainingen verwijderd. De sleutel staat alleen in de browser van dit toestel.
 
 Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → app), telkens als je de app opent: met beste inspanningen en per stap je tempo naast het doel (Schema → training → Wat je liep).
 

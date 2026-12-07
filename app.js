@@ -736,7 +736,7 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     render();
-    icuImport(false);
+    icuImport(false).then(function () { icuSync(false); });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') icuImport(false); });
   })();
 })();
