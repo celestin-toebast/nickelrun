@@ -511,7 +511,7 @@
   }
 
   function viewOverview() {
-    if (!S.acts.length) return viewWelcome();
+    if (!S.acts.length) return xmasBanner() + viewWelcome();
     var t = today(), fit = E.estimateFitness(S.acts, S.profile, t);
     var ann = S.plan ? E.annotate(S.plan, S.acts, t) : null;
     var weekly = E.weeklySeries(S.acts, S.profile, t, 12), cur = weekly[weekly.length - 1];
