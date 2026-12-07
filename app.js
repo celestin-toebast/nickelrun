@@ -313,11 +313,72 @@
   function workoutCard(w, withSteps) {
     var d = E.parseYmd(w.date), act = w.actual;
     var line = act ? '<div class="small" style="margin-top:2px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · hartslag ' + act.hr : '') + '</div>' : '';
+    var ctl = withSteps ? editCtl(w) : '';
+    var badge = w.period ? ' <span class="chip">' + esc(E.PERIOD[w.period].label) + '</span>' : w.ramp ? ' <span class="chip">opbouw</span>' : w.edited ? ' <span class="chip">aangepast</span>' : '';
     var steps = withSteps && w.type !== 'easy' || (withSteps && w.steps.length > 1) ? '<details style="margin-top:4px"><summary class="small muted" style="cursor:pointer">Stappen en tempo\'s</summary><ul class="steps">' + stepLines(w.steps) + '</ul></details>' : '';
     return '<div class="wo ' + esc(w.type) + '"><div class="d">' + esc(E.DOW[w.dow]) + ' ' + d.getDate() + '</div>' +
-      '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' +
-      '<div class="small muted">' + esc(w.desc) + '</div>' + line + steps + '</div>' +
+      '<div><span class="t">' + esc(w.title) + '</span> <span class="muted">· ' + kmS(w.km) + ' km</span>' + badge +
+      '<div class="small muted">' + esc(w.desc) + '</div>' + line + steps + ctl + '</div>' +
       '<div class="st ' + esc(w.state || 'upcoming') + '">' + esc(STATE_LABEL[w.state || 'upcoming']) + '</div></div>';
+  }
+
+  /* ---------- losse training aanpassen ---------- */
+  function editCtl(w) {
+    if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return '';
+    var orig = w.orig || w.date, t = today(), mon = E.mondayOf(E.parseYmd(w.date)), h = '';
+    var days = '';
+    for (var i = 0; i < 7; i++) {
+      var dd = E.ymd(E.addDays(mon, i));
+      if (dd < t || dd === w.date) continue;
+      days += '<button type="button" data-a="wo-edit" data-o="' + orig + '" data-x="move" data-to="' + dd + '">' + esc(E.DOW[i]) + ' ' + E.parseYmd(dd).getDate() + '</button>';
+    }
+    h += '<details class="edit" style="margin-top:4px"><summary class="small" style="cursor:pointer;color:var(--accent);font-weight:600">Aanpassen</summary><div style="padding:6px 0 2px">';
+    if (days) h += '<div class="small muted" style="font-weight:600;margin-bottom:4px">Verplaatsen naar (staat daar al een training, dan wisselen ze om)</div><div class="days">' + days + '</div>';
+    h += '<div class="row" style="margin-top:8px">';
+    if (!w.period) {
+      if (w.edited !== 'easy' && w.type !== 'easy') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="easy">Maak rustig</button>';
+      if (w.edited !== 'short') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
+    }
+    h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="skip">Overslaan</button>';
+    if (w.edited) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
+    return h + '</div></div></details>';
+  }
+  function editWo(orig, act, to) {
+    if (!S.plan) return;
+    try { S.plan = E.editWorkout(S.plan, orig, act || null, to || null, today()); } catch (e) { toast(e.message); return; }
+    var d = to || orig; S.plan.weeks.forEach(function (wk) { if (d >= wk.start && d <= E.ymd(E.addDays(E.parseYmd(wk.start), 6))) S.openWk = wk.idx; });
+    persist({ plan: true }); render();
+    toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen.' }[act] || 'Training staat weer zoals in het schema.');
+  }
+
+  /* ---------- blessure of rustiger aan ---------- */
+  var PER_INFO = {
+    rustig: 'Alle trainingen worden rustige loopjes, 75% van de afstand. Voor als je moe bent, ziek bent geweest of ergens iets voelt.',
+    herstel: 'Korte rustige loopjes: de helft van de afstand, hooguit 5 km. Om na een blessure voorzichtig weer te beginnen.',
+    rust: 'Geen trainingen. Na een rustperiode of blessure van 5 dagen of langer is de eerste week erna een rustige opbouw (80%, geen tempo).'
+  };
+  function periodCard() {
+    var t = today(), p = E.activePeriod(S.plan, t), lab = function (m) { return E.PERIOD[m].label; };
+    if (p) {
+      var started = p.from <= t;
+      return '<div class="notice"><b class="k">' + esc(lab(p.mode)) + '</b>' + (started ? 'sinds ' : 'vanaf ') + esc(fmtD(p.from, { day: 'numeric', month: 'long' })) + (p.to ? ', tot en met ' + esc(fmtD(p.to, { day: 'numeric', month: 'long' })) : ', tot je zegt dat je weer fit bent') + '. ' + esc(PER_INFO[p.mode]) +
+        '<div class="row" style="margin-top:8px"><button class="btn primary" data-a="per-stop">' + (started ? 'Ik ben weer fit' : 'Toch niet') + '</button>' + (p.to ? '<button class="btn" data-a="per-ext">Week verlengen</button>' : '') + '</div></div>';
+    }
+    var f = S.perForm || (S.perForm = { mode: 'rustig', from: t, to: '' });
+    return '<details class="card" style="margin:10px 0"><summary style="cursor:pointer;font-weight:650">Geblesseerd of even rustiger aan?</summary>' +
+      '<p class="muted small" style="margin:8px 0">Pas een periode aan in plaats van losse trainingen. Je schema, agenda en Garmin passen zich vanzelf aan; daarna gaat het schema verder.</p>' +
+      '<div class="grid g3"><label class="f">Wat wil je<select data-per="mode">' + ['rustig', 'herstel', 'rust'].map(function (m) { return '<option value="' + m + '"' + (f.mode === m ? ' selected' : '') + '>' + esc(lab(m)) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f">Vanaf<input type="date" data-per="from" min="' + t + '" value="' + esc(f.from) + '"></label>' +
+      '<label class="f">Tot en met (leeg = weet ik nog niet)<input type="date" data-per="to" min="' + t + '" value="' + esc(f.to) + '"></label></div>' +
+      '<p class="small muted" style="margin:8px 0" id="per-info">' + esc(PER_INFO[f.mode]) + '</p>' +
+      '<button class="btn primary" data-a="per-set">Toepassen</button>' +
+      '<p class="muted small" style="margin:8px 0 0">Pijn die na een paar dagen rust niet minder wordt? Laat het nakijken door een fysiotherapeut of huisarts.</p></details>';
+  }
+  function setPeriod(per) {
+    if (per && per.to && per.to < per.from) { toast('De einddatum ligt vóór de begindatum.'); return; }
+    S.plan = E.setPeriod(S.plan, per, today()); S.perForm = null;
+    persist({ plan: true }); render();
+    toast(per ? E.PERIOD[per.mode].label + ' staat aan. Je schema is aangepast.' : 'Je schema gaat weer verder zoals gepland.');
   }
 
   function viewOverview() {
@@ -329,6 +390,8 @@
     var h = '<h1>' + (S.profile.name ? 'Hallo ' + esc(S.profile.name.split(' ')[0]) : 'Overzicht') + '</h1>';
     h += '<p class="sub">Deze week: <b>' + kmS(cur.km) + ' km</b> in ' + cur.runs + (cur.runs === 1 ? ' run' : ' runs') + ' · gemiddeld ' + kmS(avg4) + ' km per week over de afgelopen 4 weken.</p>';
     S.notes.forEach(function (n) { h += '<div class="notice ok"><b class="k">Schema bijgesteld</b>' + esc(n) + '</div>'; });
+    var ap = S.plan && E.activePeriod(S.plan, t);
+    if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
     // volgende training
     h += '<div class="grid g2">';
@@ -394,8 +457,16 @@
       h += '<button type="button" data-a="wkday" data-w="' + wk.idx + '" data-d="' + i + '" aria-pressed="' + on + '"' + (past ? ' disabled style="opacity:.4"' : '') + '>' + esc(d) + '</button>';
     });
     h += '</div>';
+    var lw = wk.workouts.find(function (w) { return w.type === 'long'; });
+    var curLong = ov && cur7.indexOf(ov.longDay) >= 0 ? ov.longDay : lw ? (E.parseYmd(lw.date).getDay() + 6) % 7 : (cur7.indexOf(plan.spec.longDay) >= 0 ? plan.spec.longDay : Math.max.apply(null, cur7));
+    h += '<div class="small muted" style="font-weight:600;margin:10px 0 6px">Lange duurloop deze week op</div><div class="days">';
+    cur7.slice().sort(function (a, b) { return a - b; }).forEach(function (i) {
+      var past = E.addDays(mon, i) < t;
+      h += '<button type="button" data-a="wklong" data-w="' + wk.idx + '" data-d="' + i + '" aria-pressed="' + (i === curLong) + '"' + (past ? ' disabled style="opacity:.4"' : '') + '>' + esc(E.DOW[i]) + '</button>';
+    });
+    h += '</div>';
     if (ov && wk.plannedKm > wk.targetKm * 1.1) h += '<div class="notice" style="margin:8px 0"><b class="k">Let op</b>Met deze dagen kom je op ' + kmS(wk.plannedKm) + ' km, meer dan het weekdoel van ' + kmS(wk.targetKm) + ' km. De lange duurloop is daarvoor korter gemaakt. Laat liever een dag vallen als je het rustig wilt opbouwen.</div>';
-    return h + '<p class="muted small" style="margin:6px 0 10px">Tik op een dag om hem aan of uit te zetten. Alleen deze week wordt opnieuw ingedeeld, het volume blijft gelijk.</p></div>';
+    return h + '<p class="muted small" style="margin:6px 0 10px">Tik op een dag om hem aan of uit te zetten, en kies daaronder de dag van de lange duurloop. Alleen deze week wordt opnieuw ingedeeld, het volume blijft gelijk.</p></div>';
   }
   function toggleWeekDay(w, d) {
     var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
@@ -407,6 +478,14 @@
     S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w;
     persist({ plan: true }); render();
     if (days.length < 3) toast('Let op: met 2 loopdagen wordt elke training langer en zwaarder.');
+  }
+  function setWeekLong(w, d) {
+    var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
+    var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
+    if (days.indexOf(d) < 0) days.push(d);
+    S.plan = E.setWeekDays(plan, w, days, d, today()); S.openWk = w;
+    persist({ plan: true }); render();
+    toast('Lange duurloop staat nu op ' + DOW_LONG[d] + '. De andere trainingen van die week zijn opnieuw ingedeeld; losse aanpassingen in die week vervallen.');
   }
   function viewSchema() {
     if (!S.plan) return viewPlanForm();
@@ -421,6 +500,7 @@
       '<button class="btn primary" data-a="icu-send">Stuur naar Intervals.icu</button><button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button>' +
       '<span style="flex:1"></span>' + (S.confirm === 'newplan' ? '<span class="small">Weet je het zeker? <button class="btn" data-a="newplan-yes">Ja, verwijder schema</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="newplan">Nieuw schema</button>') + '</div>' +
       '<p class="muted small" style="margin:8px 0 0">Na elke upload past StokvisRunning het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.</p></div>';
+    h += periodCard();
     h += '<div class="card" style="margin:10px 0"><div class="tag">Tempo\'s in dit schema</div><div class="tw"><table class="pace-t"><tbody><tr><td>Rustig</td><td class="n">' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '</td><td>Marathon</td><td class="n">' + E.fmtPace(P.M) + '</td><td>Drempel</td><td class="n">' + E.fmtPace(P.T) + '</td><td>Interval</td><td class="n">' + E.fmtPace(P.I) + '</td></tr></tbody></table></div></div>';
     if (plan.log && plan.log.length) {
       h += '<details class="card" style="margin:10px 0"><summary style="cursor:pointer;font-weight:650">Aanpassingen aan dit schema (' + plan.log.length + ')</summary>' + plan.log.slice().reverse().map(function (l) { return '<p class="small" style="margin:8px 0 0"><b>' + esc(fmtD(l.date, { day: 'numeric', month: 'long' })) + '</b><br>' + l.notes.map(esc).join('<br>') + '</p>'; }).join('') + '</details>';
@@ -544,6 +624,10 @@
       case 'cal-sync': calSync(true); break;
       case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
       case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
+      case 'wo-edit': editWo(b.getAttribute('data-o'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
+      case 'per-set': var pf = S.perForm || {}; setPeriod({ mode: pf.mode || 'rustig', from: pf.from || today(), to: pf.to || null }); break;
+      case 'per-stop': setPeriod(null); break;
+      case 'per-ext': var cp = E.activePeriod(S.plan, today()); if (cp) setPeriod({ mode: cp.mode, from: cp.from < today() ? today() : cp.from, to: E.ymd(E.addDays(E.parseYmd(cp.to), 7)) }); break;
       case 'icu-send': icuSync(true); break;
       case 'icu-off': window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Ontkoppeld. Trainingen die al in Intervals.icu staan blijven daar staan.'); render(); break;
       case 'icu-key': var ki = document.querySelector('[data-icu="key"]'); if (!ki || !ki.value.trim()) { toast('Plak eerst je API-sleutel.'); break; }
@@ -553,6 +637,7 @@
         break;
       case 'adapt': adaptNow(); break;
       case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
+      case 'wklong': setWeekLong(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'ics': exportIcs(); break;
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
@@ -564,7 +649,8 @@
     }
   });
   document.addEventListener('input', function (e) {
-    var el = e.target, f = el.getAttribute && el.getAttribute('data-f');
+    var el = e.target, f = el.getAttribute && el.getAttribute('data-f'), pr = el.getAttribute && el.getAttribute('data-per');
+    if (pr) { S.perForm = S.perForm || {}; S.perForm[pr] = el.value; if (pr === 'mode') { var pi = document.getElementById('per-info'); if (pi) pi.textContent = PER_INFO[el.value]; } return; }
     if (f && f in S.form) S.form[f] = f === 'longDay' ? +el.value : el.value;
   });
   document.addEventListener('change', function (e) {

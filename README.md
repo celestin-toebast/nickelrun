@@ -25,6 +25,12 @@ Apple Agenda: voeg je Google-account toe in iOS (Instellingen > Agenda > Account
 
 Trainingen gaan met tempodoel (bereik per stap) naar Intervals.icu en vandaar naar je horloge. Intervals.icu stuurt alleen de komende 7 dagen door; de rest volgt vanzelf. Wijzigt het schema, dan worden de trainingen bijgewerkt en weggevallen trainingen verwijderd. De sleutel staat alleen in de browser van dit toestel.
 
+## Schema aanpassen
+- Per training (Schema → week → Aanpassen): verplaatsen binnen de week (staat er al een training, dan wisselen ze), rustig maken, korter (2/3), overslaan, of terug naar het origineel.
+- Per week: loopdagen aan/uit en de dag van de lange duurloop. Losse aanpassingen in die week vervallen dan.
+- Blessure of rustiger aan (Schema): een periode met *Rustiger aan* (alles rustig, 75%), *Terugkomen na blessure* (helft, max 5 km) of *Rust*. Na rust of blessure van 5+ dagen is de week erna een rustige opbouw (80%, geen tempo).
+- Alles blijft gelden als het schema zich na een upload bijstelt, en gaat vanzelf mee naar Intervals.icu/Garmin en Google Agenda.
+
 ## Garmin via USB (zonder Intervals.icu)
 Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
 
