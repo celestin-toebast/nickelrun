@@ -304,7 +304,7 @@
     if (errs.length) { toast(errs[0]); return; }
     var fit = E.estimateFitness(S.acts, S.profile, today());
     var vol = f.startVol !== '' ? parseFloat(String(f.startVol).replace(',', '.')) : autoStartVol();
-    var spec = { minKm: 5, goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
+    var spec = { minKm: (isFinite(vol) && vol >= 20) ? 5 : 3, goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
     try { S.plan = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
     S.notes = []; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0);
   }
