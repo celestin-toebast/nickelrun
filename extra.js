@@ -1,0 +1,63 @@
+/* NickelRun — extra's: koersboek, belastingswaarschuwing en schoenenteller (pure rekenfuncties, geen DOM) */
+(function (root) {
+  'use strict';
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmt(sec) { sec = Math.round(sec); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s); }
+  function fmtPace(sp) { sp = Math.round(sp); return Math.floor(sp / 60) + ':' + pad(sp % 60) + '/km'; }
+
+  // Koersboek: eerste kwart 4 sec/km rustiger dan gemiddeld, middenstuk op doeltempo, rest sneller zodat de eindtijd klopt.
+  function koersboek(goalSec, distM) {
+    var p = goalSec / (distM / 1000), a = distM * 0.25, b = distM * 0.75;
+    var p1 = p + 4, p2 = p, t1 = a / 1000 * p1, t2 = (b - a) / 1000 * p2, p3 = (goalSec - t1 - t2) / ((distM - b) / 1000);
+    function at(m) { // verstreken tijd op meter m
+      if (m <= a) return m / 1000 * p1;
+      if (m <= b) return t1 + (m - a) / 1000 * p2;
+      return t1 + t2 + (m - b) / 1000 * p3;
+    }
+    var rows = [], m;
+    for (m = 5000; m < distM - 500; m += 5000) rows.push({ label: (m / 1000) + ' km', pace: m <= a ? p1 : m <= b ? p2 : p3, cum: at(m) });
+    rows.push({ label: 'Finish (' + (Math.round(distM / 100) / 10).toString().replace('.', ',') + ' km)', pace: p3, cum: goalSec });
+    return { avg: p, start: p1, mid: p2, end: p3, rows: rows, fmt: fmt, fmtPace: fmtPace };
+  }
+
+  // Belasting: vergelijk deze week met vorige week en het 4-wekengemiddelde, en kijk naar wat je zelf aangaf.
+  // weeks: weeklySeries (laatste = lopende week). plannedKm: geplande km van de lopende week.
+  function loadAlert(weeks, plannedKm, feel, todayStr, mondayStr) {
+    var n = weeks.length, cur = weeks[n - 1] ? weeks[n - 1].km : 0, prev = weeks[n - 2] ? weeks[n - 2].km : 0;
+    var base = weeks.slice(Math.max(0, n - 5), n - 1), avg4 = base.length ? base.reduce(function (t, w) { return t + w.km; }, 0) / base.length : 0;
+    var level = 0, msgs = [];
+    function up(l, m) { if (l > level) level = l; msgs.push(m); }
+    var top = Math.max(cur, plannedKm || 0);
+    if (prev >= 5 && top - prev >= 3) {
+      var j = (top - prev) / prev;
+      if (j > 0.2) up(2, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan vorige week (' + Math.round(prev) + ' km). Boven de 10% per week neemt het blessurerisico merkbaar toe.');
+      else if (j > 0.1) up(1, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan vorige week (' + Math.round(prev) + ' km). Dat is net boven de vuistregel van 10%.');
+    }
+    if (avg4 >= 8 && cur > avg4 * 1.3 && cur - avg4 >= 5) up(1, 'Je zit al op ' + Math.round(cur) + ' km, ver boven je gemiddelde van de afgelopen weken (' + Math.round(avg4) + ' km).');
+    var week = [], days = 7, i, d0 = new Date(todayStr + 'T00:00:00');
+    for (i = 0; i < days; i++) { var d = new Date(d0.getTime() - i * 86400000), k = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); if (feel && feel[k]) week.push(feel[k]); }
+    var clear = week.filter(function (f) { return f.p === 2; }), light = week.filter(function (f) { return f.p === 1; }), hard = week.filter(function (f) { return f.z === 3; });
+    if (clear.length >= 2) up(2, 'Je gaf deze week ' + clear.length + '× duidelijke pijn aan' + place(clear) + '. Neem rust en laat het eventueel nakijken.');
+    else if (clear.length === 1) up(1, 'Je gaf deze week duidelijke pijn aan' + place(clear) + '. Houd het de komende loops rustig.');
+    else if (light.length >= 3) up(1, 'Je had deze week ' + light.length + '× lichte pijn' + place(light) + '. Let op of het erger wordt.');
+    if (hard.length >= 3) up(1, 'Je loops voelden deze week ' + hard.length + '× zwaar. Mogelijk ben je moe of heb je meer herstel nodig.');
+    return { level: level, msgs: msgs, cur: cur, prev: prev, avg4: avg4 };
+  }
+  function place(list) {
+    var c = {}; list.forEach(function (f) { if (f.loc) c[f.loc] = 1; });
+    var k = Object.keys(c); return k.length ? ' (' + k.join(', ') + ')' : '';
+  }
+
+  // Schoenen: km sinds in gebruik (+ eventuele beginstand) tot de einddatum.
+  function shoeKm(shoe, acts, actYmd) {
+    var km = +shoe.base || 0;
+    acts.forEach(function (a) {
+      if (a.sport !== 'run') return;
+      var d = actYmd(a); if (d < shoe.from || (shoe.to && d > shoe.to)) return;
+      km += a.dist / 1000;
+    });
+    return km;
+  }
+
+  root.LCExtra = { koersboek: koersboek, loadAlert: loadAlert, shoeKm: shoeKm, fmt: fmt, fmtPace: fmtPace };
+})(typeof window !== 'undefined' ? window : this);

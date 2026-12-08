@@ -586,11 +586,13 @@
     var curWk = ann ? ann.weeks[E.currentWeekIdx(S.plan, t)] : null;
     h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + kmS(cur.km) + (curWk ? '<small> / ' + kmS(curWk.plannedKm || 0) + ' km</small>' : '<small> km</small>') + '</b></div><div class="tile"><span>Runs</span><b>' + cur.runs + '</b></div><div class="tile"><span>Gemiddeld</span><b>' + kmS(avg4) + '<small> km</small></b></div></div>';
     h += notesBox();
+    h += loadCard(weekly, curWk, t);
     var kt = S.plan && krToday(t);
     if (kt) h += '<div class="notice"><b class="k">Kracht</b>Vandaag staat Routine ' + esc(kt.id) + ' gepland. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
+    h += feelCard(t);
     // volgende training
     h += '<div class="grid g2">';
     if (ann) {
@@ -701,6 +703,7 @@
     if (pr) h += periodCard();
     h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)], ['Marathon', E.fmtPace(P.M)], ['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]].map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
       (synced ? '<span class="chip" title="Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin">✓ Garmin</span>' : '') + '</div>';
+    h += koersCard(plan);
     var past = plan.weeks.filter(function (wk) { return wk.idx < cur; }), rest = plan.weeks.filter(function (wk) { return wk.idx >= cur; });
     function weekHtml(wk) {
       var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
@@ -787,9 +790,67 @@
       h += '<div class="card" style="margin-top:14px"><h2>Sfeer</h2><p class="muted small">Winter: wit, sneeuw en ijsblauw, van december tot en met februari. Kerst: rood-groen met aftellen, tot en met 6 januari.</p><div class="seg" role="group" aria-label="Sfeer">' +
         opts.map(function (o) { return '<button data-a="season" data-v="' + o[0] + '" aria-pressed="' + (sp === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
     }
+    h += shoesCard();
     h += icuCard();
     h += calCard();
     return h;
+  }
+
+  /* ---------- extra's: koersboek, belasting, gevoel en schoenen ---------- */
+  function feelLog() { if (!S.profile.feel || typeof S.profile.feel !== 'object') S.profile.feel = {}; return S.profile.feel; }
+  function koersCard(plan) {
+    var X = window.LCExtra, g = E.GOALS[plan.spec.goal], goal = plan.spec.goalTime || plan.predicted; if (!X || !g || !goal) return '';
+    var k = X.koersboek(goal, g.dist);
+    return '<details class="more"><summary>Koersboek: tempo per 5 km</summary><div class="card" style="border-top:0;border-radius:0 0 14px 14px"><p class="muted small">Voor ' + esc(plan.goalLabel) + ' in ' + esc(E.fmtTime(goal)) + (plan.spec.goalTime ? ' (je doel)' : ' (je voorspelling)') + '. Gemiddeld ' + esc(X.fmtPace(k.avg)) + '. Begin ± 4 sec/km rustiger, houd het midden op doeltempo en bewaar wat voor het laatste kwart.' + (plan.predicted && plan.spec.goalTime && plan.predicted > plan.spec.goalTime ? ' Je huidige voorspelling is ' + esc(E.fmtTime(plan.predicted)) + ', dus het doel is nog ' + esc(E.fmtDur(plan.predicted - plan.spec.goalTime)) + ' sneller.' : '') + '</p>' +
+      '<ul class="steps">' + k.rows.map(function (r) { return '<li><span>' + esc(r.label) + '</span><b>' + esc(X.fmt(r.cum)) + ' <span class="muted" style="font-weight:400">· ' + esc(X.fmtPace(r.pace)) + '</span></b></li>'; }).join('') + '</ul></div></details>';
+  }
+  function loadCard(weekly, curWk, t) {
+    var X = window.LCExtra; if (!X || S.acts.length < 5) return '';
+    var r = X.loadAlert(weekly, curWk ? curWk.plannedKm : 0, feelLog(), t), cls = r.level === 2 ? ' bad' : r.level === 1 ? '' : ' ok';
+    if (!r.level) return '<div class="notice ok"><b class="k">Belasting</b>In orde: ' + kmS(r.cur) + ' km deze week, ' + kmS(r.prev) + ' km vorige week.</div>';
+    return '<div class="notice' + cls + '"><b class="k">' + (r.level === 2 ? 'Let op' : 'Opletten') + '</b>' + r.msgs.map(esc).join(' ') + ' <button class="btn" style="padding:2px 10px" data-a="rest-week">Een rustige week aanzetten</button></div>';
+  }
+  function feelCard(t) {
+    var log = feelLog(), d0 = E.parseYmd(t), pick = null;
+    S.acts.forEach(function (a) { if (a.sport !== 'run') return; var d = E.actYmd(a); if ((E.dayDiff(E.parseYmd(d), d0) <= 2) && !log[d] && (!pick || d > pick.d)) pick = { d: d, a: a }; });
+    if (!pick) return '';
+    var fd = S.fd && S.fd.d === pick.d ? S.fd : (S.fd = { d: pick.d, z: 0, p: 0, loc: '' });
+    function seg(key, opts) { return '<div class="seg" role="group">' + opts.map(function (o) { return '<button data-a="fd" data-k="' + key + '" data-v="' + o[0] + '" aria-pressed="' + (fd[key] === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>'; }
+    var h = '<div class="card" style="margin-top:14px"><div class="tag">Hoe ging je loop?</div><p class="muted small" style="margin:2px 0 8px">' + esc(fmtD(pick.d, { weekday: 'long', day: 'numeric', month: 'short' })) + ' · ' + kmS(pick.a.dist / 1000) + ' km</p>' +
+      '<div class="small" style="margin-bottom:4px">Zwaarte</div>' + seg('z', [[1, 'Makkelijk'], [2, 'Goed'], [3, 'Zwaar']]) +
+      '<div class="small" style="margin:10px 0 4px">Pijn of last</div>' + seg('p', [[0, 'Geen'], [1, 'Licht'], [2, 'Duidelijk']]);
+    if (fd.p) h += '<div class="small" style="margin:10px 0 4px">Waar</div>' + seg('loc', ['rug', 'heup', 'knie', 'scheen', 'kuit', 'anders'].map(function (x) { return [x, x.charAt(0).toUpperCase() + x.slice(1)]; }));
+    return h + '<div class="row" style="margin-top:12px"><button class="btn" data-a="fd-save"' + (fd.z ? '' : ' disabled') + '>Opslaan</button><button class="btn" data-a="fd-skip">Overslaan</button></div></div>';
+  }
+  function shoesCard() {
+    var X = window.LCExtra, shoes = S.profile.shoes || [];
+    var h = '<div class="card" style="margin-top:14px"><h2>Schoenen</h2><p class="muted small">Telt je kilometers per paar. Voer in welk paar je nu draagt; wissel je, tik dan op "Nu in gebruik" bij het andere paar. De meeste loopschoenen gaan 600 tot 800 km mee.</p>';
+    if (shoes.length) h += '<ul class="steps">' + shoes.map(function (sh) {
+      var km = X.shoeKm(sh, S.acts, E.actYmd), c = km >= 800 ? 'var(--bad)' : km >= 600 ? 'var(--warn)' : 'var(--ok)', pct = Math.min(100, Math.round(km / 8));
+      return '<li style="flex-wrap:wrap"><span><b style="white-space:normal">' + esc(sh.name) + '</b>' + (!sh.to ? ' <span class="chip">in gebruik</span>' : '') + '</span><b style="color:' + c + '">' + kmS(km) + ' km' + (km >= 800 ? ' · vervangen' : km >= 600 ? ' · bijna op' : '') + '</b>' +
+        '<span style="flex-basis:100%"><span class="bar" style="display:block"><i style="width:' + pct + '%"></i></span></span><span class="row" style="flex-basis:100%">' + (sh.to ? '<button class="btn" style="padding:4px 10px" data-a="shoe-use" data-i="' + esc(sh.id) + '">Nu in gebruik</button>' : '') + '<button class="btn" style="padding:4px 10px" data-a="shoe-del" data-i="' + esc(sh.id) + '">Verwijderen</button></span></li>';
+    }).join('') + '</ul>';
+    return h + '<div class="grid g2" style="margin-top:10px"><label class="f">Merk en model<input type="text" data-shoe="name" placeholder="bijv. Hoka Mach 7"></label><label class="f">Al gelopen km (optioneel)<input type="number" min="0" max="2000" data-shoe="base" placeholder="0"></label></div><div class="row" style="margin-top:8px"><button class="btn" data-a="shoe-add">Toevoegen en nu in gebruik nemen</button></div></div>';
+  }
+  function shoeAdd() {
+    var nm = document.querySelector('[data-shoe="name"]'), bs = document.querySelector('[data-shoe="base"]');
+    if (!nm || !nm.value.trim()) { toast('Vul eerst het merk en model in.'); return; }
+    var list = S.profile.shoes = S.profile.shoes || [], t = today(), y = E.ymd(E.addDays(E.parseYmd(t), -1));
+    list.forEach(function (x) { if (!x.to) x.to = y; });
+    list.push({ id: 's' + Date.now().toString(36), name: nm.value.trim().slice(0, 40), from: t, to: null, base: Math.max(0, Math.round(+bs.value || 0)) });
+    persist({ profile: true }); render();
+  }
+  function shoeUse(id) {
+    var list = S.profile.shoes || [], t = today(), y = E.ymd(E.addDays(E.parseYmd(t), -1));
+    list.forEach(function (x) { if (x.id === id) { x.from = t; x.to = null; } else if (!x.to) x.to = y; });
+    persist({ profile: true }); render();
+  }
+  function shoeDel(id) { S.profile.shoes = (S.profile.shoes || []).filter(function (x) { return x.id !== id; }); persist({ profile: true }); render(); }
+  function feelSave(skip) {
+    var fd = S.fd; if (!fd) return; var log = feelLog();
+    log[fd.d] = skip ? { s: 1 } : { z: fd.z, p: fd.p, loc: fd.p ? fd.loc : '' };
+    S.fd = null; persist({ profile: true }); render();
+    if (!skip && fd.p === 2) toast('Duidelijke pijn genoteerd. Houd de volgende loops rustig.');
   }
 
   /* ---------- kracht: core, rug en heupen ---------- */
@@ -938,6 +999,13 @@
         window.LCIcu.test().then(function (who) { ICU.state = 'ok'; ICU.msg = 'Verbonden met Intervals.icu' + (typeof who === 'string' && who !== 'ok' ? ' (' + who + ')' : '') + '.'; toast(ICU.msg); render(); icuImport(true); },
           function (e) { window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Koppelen mislukt: ' + (e && e.message || 'fout')); render(); });
         break;
+      case 'fd': if (S.fd) { var fk = b.getAttribute('data-k'), fv = b.getAttribute('data-v'); S.fd[fk] = fk === 'loc' ? fv : +fv; if (fk === 'p' && !+fv) S.fd.loc = ''; render(); } break;
+      case 'fd-save': feelSave(false); break;
+      case 'fd-skip': feelSave(true); break;
+      case 'rest-week': setPeriod({ mode: 'rustig', from: today(), to: E.ymd(E.addDays(E.parseYmd(today()), 6)) }); break;
+      case 'shoe-add': shoeAdd(); break;
+      case 'shoe-use': shoeUse(b.getAttribute('data-i')); break;
+      case 'shoe-del': shoeDel(b.getAttribute('data-i')); break;
       case 'kr-toggle': krToggle(b.getAttribute('data-r')); break;
       case 'adapt': S.tab = 'schema'; adaptNow(); render(); window.scrollTo(0, 0); break;
       case 'goto-beheer': S.tab = 'instellingen'; S.confirm = ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); break;
