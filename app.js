@@ -586,6 +586,8 @@
     var curWk = ann ? ann.weeks[E.currentWeekIdx(S.plan, t)] : null;
     h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + kmS(cur.km) + (curWk ? '<small> / ' + kmS(curWk.plannedKm || 0) + ' km</small>' : '<small> km</small>') + '</b></div><div class="tile"><span>Runs</span><b>' + cur.runs + '</b></div><div class="tile"><span>Gemiddeld</span><b>' + kmS(avg4) + '<small> km</small></b></div></div>';
     h += notesBox();
+    var kt = S.plan && krToday(t);
+    if (kt) h += '<div class="notice"><b class="k">Kracht</b>Vandaag staat Routine ' + esc(kt.id) + ' gepland. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
@@ -798,24 +800,55 @@
     for (var i = 0; i < 7; i++) { var d = E.ymd(E.addDays(mon, i)); n += (log[d] || []).length; }
     return n;
   }
-  function krGoodDays(t) {
-    if (!S.plan) return [];
-    var idx = E.currentWeekIdx(S.plan, t), wk = S.plan.weeks[idx]; if (!wk) return [];
-    var byDate = {}; S.plan.weeks.forEach(function (w) { w.workouts.forEach(function (x) { byDate[x.date] = x.type; }); });
-    var mon = E.mondayOf(E.parseYmd(t)), out = [];
-    for (var i = 0; i < 7; i++) {
-      var d = E.ymd(E.addDays(mon, i)), nx = E.ymd(E.addDays(mon, i + 1));
-      if (d < t) continue;
-      if (HARD[byDate[d]] || HARD[byDate[nx]]) continue;
-      out.push(d);
+  function krTypes() { var m = {}; if (S.plan) S.plan.weeks.forEach(function (w) { w.workouts.forEach(function (x) { m[x.date] = x; }); }); return m; }
+  // Plan 2–3 sessies in een week: niet op een zware dag, niet de dag ervoor, zo gespreid mogelijk. Routines wisselen af.
+  function krSchedule(mon, t) {
+    var by = krTypes(), days = [], i;
+    for (i = 0; i < 7; i++) days.push(E.ymd(E.addDays(mon, i)));
+    function hard(d) { return !!(by[d] && HARD[by[d].type]); }
+    var cand = days.filter(function (d, k) { return d >= t && !hard(d) && !hard(days[k + 1] || E.ymd(E.addDays(mon, 7))); });
+    if (cand.length < 2) cand = days.filter(function (d) { return d >= t && !hard(d); });
+    var pick = [];
+    if (cand.length) {
+      pick.push(cand[0]);
+      while (pick.length < 3 && pick.length < cand.length) {
+        var best = null, bd = -1;
+        cand.forEach(function (c) {
+          if (pick.indexOf(c) >= 0) return;
+          var dist = Math.min.apply(null, pick.map(function (p) { return Math.abs(Math.round((E.parseYmd(c) - E.parseYmd(p)) / 864e5)); }));
+          if (dist > bd) { bd = dist; best = c; }
+        });
+        if (!best || bd < 2) break;
+        pick.push(best);
+      }
     }
+    pick.sort();
+    var wkNo = Math.round((mon - E.mondayOf(new Date(2026, 0, 5))) / (7 * 864e5)), ids = wkNo % 2 ? ['B', 'A', 'B'] : ['A', 'B', 'A'];
+    return pick.map(function (d, k) { var w = by[d]; return { date: d, id: ids[k], run: w && w.type !== 'race' ? w : null }; });
+  }
+  function krWeeks(t) {
+    var mon = E.mondayOf(E.parseYmd(t)), out = [];
+    for (var k = 0; k < 2; k++) { var m = E.addDays(mon, 7 * k); out.push({ mon: m, items: krSchedule(m, k === 0 ? t : E.ymd(m)) }); }
     return out;
   }
+  function krToday(t) {
+    var wk = krWeeks(t)[0], it = wk.items.filter(function (x) { return x.date === t; })[0], log = krLog();
+    return it && (log[t] || []).indexOf(it.id) < 0 ? it : null;
+  }
   function viewKracht() {
-    var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [], n = krWeekCount(t), good = krGoodDays(t);
+    var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [], n = krWeekCount(t);
     var h = '<h1>Kracht</h1><p class="sub">Core, rug en heupen. Twee korte routines van ongeveer 12 minuten, 2 tot 3 keer per week. Ze zijn bedoeld om je hardlopen te ondersteunen, niet te vervangen.</p>';
     h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + n + '<small> / 3 sessies</small></b></div><div class="tile"><span>Vandaag</span><b>' + (todayDone.length ? '✓' : '–') + '</b></div></div>';
-    h += '<div class="notice"><b class="k">Wanneer</b>' + (good.length ? 'Goede dagen deze week: ' + good.map(function (d) { return esc(fmtD(d, { weekday: 'short', day: 'numeric' })); }).join(', ') + '. ' : '') + 'Het best op een rustdag of na een rustige loop, en niet vlak voor een lange duurloop, tempo of intervallen.</div>';
+    h += '<div class="card" style="margin-top:14px"><h2>Jouw planning</h2><p class="muted small">Afgestemd op je looptrainingen: nooit op een zware dag en niet de dag ervoor. De routines wisselen af.</p>';
+    krWeeks(t).forEach(function (wk, k) {
+      h += '<h3 style="margin:12px 0 4px">' + (k === 0 ? 'Deze week' : 'Volgende week') + '</h3>';
+      if (!wk.items.length) { h += '<p class="muted small">Geen geschikte dag meer deze week.</p>'; return; }
+      h += '<ul class="steps">' + wk.items.map(function (x) {
+        var r = window.LCKracht.ROUTINES.filter(function (q) { return q.id === x.id; })[0], dn = (log[x.date] || []).indexOf(x.id) >= 0;
+        return '<li><span>' + esc(fmtD(x.date, { weekday: 'long', day: 'numeric', month: 'short' })) + '</span><b style="white-space:normal;text-align:right">' + (dn ? '✓ ' : '') + 'Routine ' + esc(x.id) + ' · ' + esc(r.title) + '<small class="muted" style="display:block;font-weight:400">' + (x.run ? 'naast je ' + esc(x.run.title.toLowerCase()) : 'rustdag') + '</small></b></li>';
+      }).join('') + '</ul>';
+    });
+    h += '</div>';
     h += '<div class="grid" style="margin-top:14px">';
     K.ROUTINES.forEach(function (r) {
       var done = todayDone.indexOf(r.id) >= 0;

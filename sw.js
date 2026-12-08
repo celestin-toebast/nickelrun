@@ -1,5 +1,5 @@
 /* NickelRun service worker: werkt offline. Eerst het netwerk (nieuwe versie), anders de cache. */
-var V = 'nr-v9';
+var V = 'nr-v10';
 var FILES = ['./', 'index.html', 'app.js', 'engine.js', 'fit.js', 'charts.js', 'demo.js', 'core-wasm.js', 'gcal.js', 'intervals.js', 'kracht.js', 'config.js', 'jszip.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(V).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== V; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); })); });
