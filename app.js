@@ -790,19 +790,63 @@
     return h;
   }
 
+  /* ---------- kracht: core, rug en heupen ---------- */
+  var HARD = { long: 1, tempo: 1, intervals: 1, fartlek: 1, race: 1 };
+  function krLog() { if (!S.profile.strength || typeof S.profile.strength !== 'object') S.profile.strength = {}; return S.profile.strength; }
+  function krWeekCount(t) {
+    var mon = E.mondayOf(E.parseYmd(t)), log = krLog(), n = 0;
+    for (var i = 0; i < 7; i++) { var d = E.ymd(E.addDays(mon, i)); n += (log[d] || []).length; }
+    return n;
+  }
+  function krGoodDays(t) {
+    if (!S.plan) return [];
+    var idx = E.currentWeekIdx(S.plan, t), wk = S.plan.weeks[idx]; if (!wk) return [];
+    var byDate = {}; S.plan.weeks.forEach(function (w) { w.workouts.forEach(function (x) { byDate[x.date] = x.type; }); });
+    var mon = E.mondayOf(E.parseYmd(t)), out = [];
+    for (var i = 0; i < 7; i++) {
+      var d = E.ymd(E.addDays(mon, i)), nx = E.ymd(E.addDays(mon, i + 1));
+      if (d < t) continue;
+      if (HARD[byDate[d]] || HARD[byDate[nx]]) continue;
+      out.push(d);
+    }
+    return out;
+  }
+  function viewKracht() {
+    var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [], n = krWeekCount(t), good = krGoodDays(t);
+    var h = '<h1>Kracht</h1><p class="sub">Core, rug en heupen. Twee korte routines van ongeveer 12 minuten, 2 tot 3 keer per week. Ze zijn bedoeld om je hardlopen te ondersteunen, niet te vervangen.</p>';
+    h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + n + '<small> / 3 sessies</small></b></div><div class="tile"><span>Vandaag</span><b>' + (todayDone.length ? '✓' : '–') + '</b></div></div>';
+    h += '<div class="notice"><b class="k">Wanneer</b>' + (good.length ? 'Goede dagen deze week: ' + good.map(function (d) { return esc(fmtD(d, { weekday: 'short', day: 'numeric' })); }).join(', ') + '. ' : '') + 'Het best op een rustdag of na een rustige loop, en niet vlak voor een lange duurloop, tempo of intervallen.</div>';
+    h += '<div class="grid" style="margin-top:14px">';
+    K.ROUTINES.forEach(function (r) {
+      var done = todayDone.indexOf(r.id) >= 0;
+      h += '<div class="card"><div class="tag">Routine ' + esc(r.id) + ' · ± ' + r.min + ' min</div><h2>' + esc(r.title) + '</h2><p class="muted small">' + esc(r.lead) + '</p>' +
+        '<details class="more" style="margin-top:8px"><summary>Bekijk de oefeningen (' + r.ex.length + ')</summary><ol class="kr-list">' +
+        r.ex.map(function (x) { return '<li><b>' + esc(x.n) + '</b> <span class="chip">' + esc(x.d) + '</span><div class="muted small" style="margin-top:2px">' + esc(x.how) + '</div></li>'; }).join('') + '</ol></details>' +
+        '<div class="row" style="margin-top:12px"><button class="btn" data-a="kr-toggle" data-r="' + esc(r.id) + '">' + (done ? '✓ Vandaag gedaan (tik om ongedaan te maken)' : 'Vandaag gedaan') + '</button></div></div>';
+    });
+    h += '</div><p class="muted small" style="margin-top:14px">' + esc(K.NOTE) + '</p>';
+    return h;
+  }
+  function krToggle(id) {
+    var log = krLog(), t = today(), cur = log[t] || [], i = cur.indexOf(id);
+    if (i >= 0) cur.splice(i, 1); else cur.push(id);
+    if (cur.length) log[t] = cur; else delete log[t];
+    persist({ profile: true }); render();
+  }
+
   /* ---------- renderen ---------- */
   function renderChrome() {
     var br = document.querySelector('.brand'), hat = br && br.querySelector('.xmas-hat'), em = xmasOn() ? '🎄' : winterOn() ? '❄️' : '';
     if (hat && hat.textContent !== em) { hat.remove(); hat = null; }
     if (br && em && !hat) br.insertAdjacentHTML('beforeend', '<span class="xmas-hat" aria-hidden="true">' + em + '</span>');
-    var tabs = [['overzicht', 'Overzicht'], ['schema', 'Schema'], ['data', 'Garmin-data'], ['instellingen', 'Instellingen']];
+    var tabs = [['overzicht', 'Overzicht'], ['schema', 'Schema'], ['kracht', 'Kracht'], ['data', 'Garmin-data'], ['instellingen', 'Instellingen']];
     $('#tabs').innerHTML = tabs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + '</button>'; }).join('');
     $('#mode').textContent = S.demo ? 'Demo' : Store.kind === 'cloud' ? 'Opslag: je account' : 'Opslag: deze browser';
     $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
   }
   function render() {
     renderChrome();
-    var y = window.scrollY, v = S.tab === 'schema' ? viewSchema() : S.tab === 'data' ? viewData() : S.tab === 'instellingen' ? viewSettings() : viewOverview();
+    var y = window.scrollY, v = S.tab === 'schema' ? viewSchema() : S.tab === 'kracht' ? viewKracht() : S.tab === 'data' ? viewData() : S.tab === 'instellingen' ? viewSettings() : viewOverview();
     $('#view').innerHTML = v;
     document.querySelectorAll('.chart').forEach(C.attachTip);
     var drop = $('#drop'); if (drop) wireDrop(drop);
@@ -861,6 +905,7 @@
         window.LCIcu.test().then(function (who) { ICU.state = 'ok'; ICU.msg = 'Verbonden met Intervals.icu' + (typeof who === 'string' && who !== 'ok' ? ' (' + who + ')' : '') + '.'; toast(ICU.msg); render(); icuImport(true); },
           function (e) { window.LCIcu.disconnect(); ICU.state = ''; ICU.msg = ''; toast('Koppelen mislukt: ' + (e && e.message || 'fout')); render(); });
         break;
+      case 'kr-toggle': krToggle(b.getAttribute('data-r')); break;
       case 'adapt': S.tab = 'schema'; adaptNow(); render(); window.scrollTo(0, 0); break;
       case 'goto-beheer': S.tab = 'instellingen'; S.confirm = ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); break;
       case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
