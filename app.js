@@ -372,7 +372,7 @@
     if (act && act.laps && act.laps.length) body += lapTable(w, act.laps);
     body += '<div class="sec"><div class="sh">Stappen</div><ul class="steps">' + stepLines(w.steps) + '</ul></div>';
     body += editCtl(w);
-    return '<details class="wo ' + esc(w.type) + '"' + (st === 'today' && !act ? ' open' : '') + '>' + sum + '<div class="wb">' + body + '</div></details>';
+    return '<details class="wo ' + esc(w.type) + '" data-k="wo-' + esc(w.date) + '"' + (st === 'today' && !act ? ' open' : '') + '>' + sum + '<div class="wb">' + body + '</div></details>';
   }
 
   /* ---------- succeswens van Célestin voor Nikki ---------- */
@@ -541,8 +541,10 @@
   function editWo(orig, act, to) {
     if (!S.plan) return;
     try { S.plan = E.editWorkout(S.plan, orig, act || null, to || null, today()); } catch (e) { toast(e.message); return; }
-    var d = to || orig; S.plan.weeks.forEach(function (wk) { if (d >= wk.start && d <= E.ymd(E.addDays(E.parseYmd(wk.start), 6))) S.openWk = wk.idx; });
+    var d = to || orig; S.keepOpen = { from: 'wo-' + orig, to: 'wo-' + d };
+    S.plan.weeks.forEach(function (wk) { if (d >= wk.start && d <= E.ymd(E.addDays(E.parseYmd(wk.start), 6))) S.openWk = wk.idx; });
     persist({ plan: true }); render();
+    if (act === 'move') { var mv = document.querySelector('#view details[data-k="wo-' + d + '"]'); if (mv) mv.scrollIntoView({ block: 'center' }); }
     toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen.' }[act] || 'Training staat weer zoals in het schema.');
   }
 
@@ -708,7 +710,7 @@
     function weekHtml(wk) {
       var pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0, isCur = wk.idx === cur;
       var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
-      return '<details class="wk' + (isCur ? ' cur' : '') + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>' + (isCur ? 'Deze week' : 'Week ' + (wk.idx + 1)) + '</b> <span class="muted">' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</span><div class="small muted">' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</div></div>' +
+      return '<details class="wk' + (isCur ? ' cur' : '') + '" data-k="wk-' + wk.idx + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>' + (isCur ? 'Deze week' : 'Week ' + (wk.idx + 1)) + '</b> <span class="muted">' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</span><div class="small muted">' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</div></div>' +
         '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
         wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + (function () { var r = weekDaysRow(S.plan, wk, cur); return r ? '<details class="wkedit"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>' : ''; })() + '</details>';
     }
@@ -940,8 +942,14 @@
   }
   function render() {
     renderChrome();
+    /* open/dicht van weken en trainingen bewaren, zodat je na een aanpassing gewoon verder kunt */
+    var keep = {}, sameTab = S.lastTab === S.tab;
+    if (sameTab) document.querySelectorAll('#view details[data-k]').forEach(function (el) { keep[el.getAttribute('data-k')] = el.open; });
+    if (S.keepOpen) { if (S.keepOpen.from !== S.keepOpen.to) delete keep[S.keepOpen.from]; keep[S.keepOpen.to] = true; S.keepOpen = null; }
+    S.lastTab = S.tab;
     var y = window.scrollY, v = S.tab === 'schema' ? viewSchema() : S.tab === 'kracht' ? viewKracht() : S.tab === 'data' ? viewData() : S.tab === 'instellingen' ? viewSettings() : viewOverview();
     $('#view').innerHTML = v;
+    Object.keys(keep).forEach(function (k) { var el = document.querySelector('#view details[data-k="' + k + '"]'); if (el) el.open = keep[k]; });
     document.querySelectorAll('.chart').forEach(C.attachTip);
     var drop = $('#drop'); if (drop) wireDrop(drop);
     window.scrollTo(0, y);
