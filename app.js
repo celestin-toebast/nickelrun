@@ -274,7 +274,8 @@
     ICU.state = 'bezig'; ICU.msg = ''; if (S.tab === 'instellingen') render();
     return I.sync(S.plan, today()).then(function (c) {
       if (!c) return;
-      ICU.state = 'ok'; ICU.msg = c.sent + ' trainingen in Intervals.icu gezet' + (c.deleted ? ', ' + c.deleted + ' oude weggehaald' : '') + '. De komende week gaat door naar Garmin.';
+      ICU.state = 'ok'; ICU.msg = (c.changed ? c.changed + ' trainingen (opnieuw) naar Intervals.icu gestuurd' : 'Intervals.icu was al bij') + (c.deleted ? ', ' + c.deleted + ' oude weggehaald' : '') + '. De komende week gaat door naar Garmin.' +
+        (c.threshold && c.threshold.set ? ' Drempeltempo ingesteld in Intervals.icu, zodat de tempodoelen op je horloge komen.' : c.threshold && c.threshold.missing ? ' Let op: geen sportinstellingen voor Hardlopen gevonden in Intervals.icu; stel daar een drempeltempo in, anders komen er geen tempodoelen op je horloge.' : '');
       if (interactive) toast(ICU.msg);
       if (S.tab === 'instellingen') render();
     }, function (e) {

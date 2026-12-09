@@ -67,27 +67,65 @@
     return call('GET', '').then(function (r) { if (r.status !== 200) throw new Error('Intervals.icu antwoordt ' + r.status); return r.body && (r.body.name || r.body.id) || 'ok'; });
   }
 
-  /* Zet alle trainingen vanaf vandaag in Intervals.icu (bijwerken via external_id) en
-     haalt eerder door NickelRun geplaatste trainingen weg die niet meer in het schema staan. */
+  /* Zonder drempeltempo (threshold pace) bij Hardlopen laat Intervals.icu de tempodoelen weg bij het
+     doorsturen naar Garmin: op het horloge staat dan "geen doel". Staat er nog geen, dan zetten we het
+     drempeltempo uit het schema (Intervals.icu rekent in m/s). Bestaande waarden laten we staan. */
+  function ensureThreshold(plan) {
+    var T = plan.paces && plan.paces.T;
+    if (!isFinite(T) || T < 150 || T > 600) return Promise.resolve({ set: false });
+    return call('GET', '/sport-settings').then(function (r) {
+      var list = r.status === 200 && Array.isArray(r.body) ? r.body : [];
+      var run = list.filter(function (x) { return x && Array.isArray(x.types) && x.types.indexOf('Run') >= 0; })[0];
+      if (!run) return { set: false, missing: true };
+      if (run.threshold_pace > 0) return { set: false, value: run.threshold_pace };
+      return call('PUT', '/sport-settings/' + encodeURIComponent(run.id), { threshold_pace: Math.round(1000 / T * 1000) / 1000 }).then(function (r2) {
+        return { set: r2.status === 200 };
+      });
+    }).catch(function () { return { set: false }; });
+  }
+
+  /* Wat we eerder stuurden (per training een vingerafdruk), om alleen gewijzigde trainingen opnieuw te maken. */
+  var K_SENT = 'sr:icu:sent';
+  function sentMap() { try { return JSON.parse(ls(K_SENT) || '{}') || {}; } catch (e) { return {}; } }
+  function fp(e) { var s = e.start_date_local + '|' + e.name + '|' + e.description, h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); }
+
+  /* Zet alle trainingen vanaf vandaag in Intervals.icu en haalt eerder door NickelRun geplaatste trainingen
+     weg die niet meer in het schema staan. Een gewijzigde training wordt verwijderd en opnieuw gemaakt:
+     alleen dan stuurt Intervals.icu hem opnieuw naar Garmin (bijwerken op dezelfde plek doet dat niet). */
   function sync(plan, todayYmd) {
     if (!plan) return Promise.reject(new Error('Geen schema'));
     if (!configured()) return Promise.reject(new Error('Geen API-sleutel ingesteld'));
     if (busy) return Promise.resolve(null);
     busy = true;
-    var evs = [], last = todayYmd;
+    var evs = [], last = todayYmd, thr = null;
     plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date >= todayYmd && w.steps && w.steps.length) { evs.push(toEvent(plan, w)); if (w.date > last) last = w.date; } }); });
     var keep = {}; evs.forEach(function (e) { keep[e.external_id] = 1; });
-    return call('POST', '/events/bulk?upsert=true', evs).then(function (r) {
-      if (r.status !== 200) throw new Error('Versturen mislukt (' + r.status + ')');
+    var sent = sentMap(), fresh = [], del = [], stale = 0;
+    return ensureThreshold(plan).then(function (t) {
+      thr = t;
       return call('GET', '/events?oldest=' + todayYmd + '&newest=' + last);
     }).then(function (r) {
-      var stale = (r.status === 200 && Array.isArray(r.body) ? r.body : []).filter(function (e) {
-        return e && e.external_id && e.external_id.indexOf(PREFIX) === 0 && !keep[e.external_id];
+      var have = {};
+      (r.status === 200 && Array.isArray(r.body) ? r.body : []).forEach(function (e) {
+        if (!e || !e.external_id || e.external_id.indexOf(PREFIX) !== 0) return;
+        if (!keep[e.external_id] || have[e.external_id]) { del.push(e.id); if (!keep[e.external_id]) stale++; return; }
+        have[e.external_id] = e;
       });
-      return Promise.all(stale.map(function (e) { return call('DELETE', '/events/' + e.id); })).then(function () {
-        return { sent: evs.length, deleted: stale.length };
+      evs.forEach(function (e) {
+        var ex = have[e.external_id];
+        if (ex && !thr.set && sent[e.external_id] === fp(e)) return; // ongewijzigd en staat er al
+        if (ex) del.push(ex.id);
+        fresh.push(e);
       });
-    }).then(function (c) { busy = false; ls(K_ON, '1'); return c; }, function (e) { busy = false; throw e; });
+      return Promise.all(del.map(function (id) { return call('DELETE', '/events/' + id); }));
+    }).then(function () {
+      return fresh.length ? call('POST', '/events/bulk?upsert=true', fresh) : { status: 200 };
+    }).then(function (r) {
+      if (r.status !== 200) throw new Error('Versturen mislukt (' + r.status + ')');
+      var next = {}; evs.forEach(function (e) { next[e.external_id] = fp(e); }); ls(K_SENT, JSON.stringify(next));
+      busy = false; ls(K_ON, '1');
+      return { sent: evs.length, changed: fresh.length, deleted: stale, threshold: thr };
+    }, function (e) { busy = false; throw e; });
   }
   /* ---------- gelopen activiteiten ophalen ---------- */
   var RUN_TYPES = { Run: 1, TrailRun: 1, VirtualRun: 1, Treadmill: 1 };
@@ -138,8 +176,8 @@
     }, function () { return base(); });
   }
 
-  function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); if (!v) ls(K_ON, null); }
-  function disconnect() { ls(K_KEY, null); ls(K_ON, null); }
+  function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); ls(K_SENT, null); if (!v) ls(K_ON, null); }
+  function disconnect() { ls(K_KEY, null); ls(K_ON, null); ls(K_SENT, null); }
 
   var api = { listRuns: listRuns, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCIcu = api;
