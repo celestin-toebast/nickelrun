@@ -471,8 +471,9 @@
       var km = Math.min(max, Math.max(min, roundHalf(stepsKm(w.steps, easyMid) * f)));
       var e = easyRun(S, P, km, false); e.title = title; return e;
     }
+    var kmEd = spec.kmEdits || {};
     list.forEach(function (w0) {
-      var w = w0, orig = w0.date, ed = edits[orig];
+      var w = Object.assign({}, w0, { baseKm: Math.round(stepsKm(w0.steps, easyMid) * 10) / 10 }), orig = w0.date, ed = edits[orig];
       if (w.type !== 'race' && ed) {
         if (ed.act === 'skip') return;
         if (ed.act === 'move' && ed.to) { w = Object.assign({}, w, { date: ed.to, dow: (parseYmd(ed.to).getDay() + 6) % 7, id: 'w' + ed.to }); }
@@ -483,6 +484,12 @@
           w = Object.assign({}, w, { steps: sh, title: w.title + ' (korter)' });
         }
         w.edited = ed.act; w.orig = orig;
+      }
+      /* zelf gekozen afstand (alleen rustige en lange duurlopen); de grenzen bewaakt de app */
+      var kmT = kmEd[orig];
+      if (kmT && (w.type === 'easy' || w.type === 'long')) {
+        var curK = stepsKm(w.steps, easyMid);
+        if (curK > 0 && Math.abs(curK - kmT) >= 0.05) { w = Object.assign({}, w, { steps: scaleSteps(w.steps, kmT / curK), kmSet: kmT, orig: orig }); }
       }
       var p = w.type === 'race' ? null : periodFor(spec, w.date);
       if (p) {
@@ -527,7 +534,7 @@
      Verplaatsen naar een dag waar al een training staat, wisselt de twee om. */
   function editWorkout(plan, orig, act, to, todayStr) {
     var spec = cloneSpec(plan); spec.edits = spec.edits || {};
-    if (!act) { delete spec.edits[orig]; return rebuild(plan, spec, todayStr); }
+    if (!act) { delete spec.edits[orig]; if (spec.kmEdits) delete spec.kmEdits[orig]; return rebuild(plan, spec, todayStr); }
     if (act === 'move') {
       var all = []; plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
       var me = all.find(function (w) { return (w.orig || w.date) === orig; });
@@ -539,6 +546,12 @@
       }
       if (to === orig) delete spec.edits[orig]; else spec.edits[orig] = { act: 'move', to: to };
     } else spec.edits[orig] = { act: act, f: act === 'short' ? 0.67 : undefined };
+    return rebuild(plan, spec, todayStr);
+  }
+  /* afstand van één training zelf kiezen (km = null: terug naar het schema) */
+  function editKm(plan, orig, km, todayStr) {
+    var spec = cloneSpec(plan); spec.kmEdits = spec.kmEdits || {};
+    if (km == null) delete spec.kmEdits[orig]; else spec.kmEdits[orig] = roundHalf(km);
     return rebuild(plan, spec, todayStr);
   }
   /* Rustige periode instellen (mode: rustig, herstel, rust; to mag leeg = tot je stopt) of stoppen (period = null). */
@@ -835,7 +848,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, editKm: editKm, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

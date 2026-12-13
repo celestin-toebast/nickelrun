@@ -681,6 +681,44 @@
   }
 
   /* ---------- losse training aanpassen ---------- */
+  /* Grenzen voor een zelf gekozen afstand. Gewoon: per loop hooguit +25% (max. +3 km), de week hooguit +10%
+     (de bekende 10%-regel), lange duurloop nooit boven het maximum van je doel. Nikki: per loop +10% (max. +1 km)
+     en de week hooguit +5%. Korter mag altijd, tot 3 km. */
+  function kmLimits(w) {
+    var nk = isNikki(), base = w.baseKm || w.km, G = E.GOALS[S.plan.spec.goal] || {}, wk = null;
+    S.plan.weeks.forEach(function (x) { if (x.workouts.some(function (y) { return y.date === w.date; })) wk = x; });
+    var per = nk ? Math.min(base * 1.10, base + 1) : Math.min(base * 1.25, base + 3);
+    if (w.type === 'long' && G.longCap) per = Math.min(per, Math.max(base, G.longCap));
+    var max = per;
+    if (wk) {
+      var wBase = wk.workouts.reduce(function (t, x) { return t + (x.baseKm || x.km); }, 0);
+      var others = wk.workouts.reduce(function (t, x) { return x.date === w.date ? t : t + x.km; }, 0);
+      max = Math.min(max, wBase * (nk ? 1.05 : 1.10) - others);
+    }
+    max = Math.max(base, Math.floor(max * 2) / 2);
+    return { base: base, min: Math.min(base, 3), max: max, nk: nk };
+  }
+  function kmCtl(w, orig) {
+    if (!(w.type === 'easy' || w.type === 'long') || w.period || w.ramp) return '';
+    var L = kmLimits(w), cur = w.km;
+    return '<div class="kmrow"><span class="small muted">Afstand</span><button class="btn kmb" data-a="wo-km" data-o="' + orig + '" data-km="' + Math.max(L.min, Math.ceil(cur * 2) / 2 - 0.5) + '" aria-label="Halve kilometer korter"' + (cur <= L.min ? ' disabled' : '') + '>−</button>' +
+      '<b class="kmv">' + kmS(cur) + ' km</b><button class="btn kmb" data-a="wo-km" data-o="' + orig + '" data-km="' + (Math.floor(cur * 2) / 2 + 0.5) + '" aria-label="Halve kilometer langer">+</button>' +
+      '<span class="small muted">' + (L.nk ? 'Célestin staat tot ' : 'verstandig tot ') + kmS(L.max) + ' km</span></div>';
+  }
+  function kmSet(orig, km) {
+    var w = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (x) { if ((x.orig || x.date) === orig) w = x; }); });
+    if (!w) return;
+    var L = kmLimits(w);
+    if (km > L.max + 0.01) {
+      toast(L.nk ? '🙅‍♂️ Foei Nikki! Langer dan ' + kmS(L.max) + ' km mag niet van Célestin. Je wordt sterker van rust, niet van extra kilometers.'
+        : 'Langer is niet verstandig: hooguit ' + kmS(L.max) + ' km. Meer dan 10% extra per week of 25% per loop verhoogt de kans op een blessure.');
+      return;
+    }
+    km = Math.max(L.min, km);
+    try { S.plan = E.editKm(S.plan, orig, Math.abs(km - L.base) < 0.05 ? null : km, today()); } catch (e) { toast(e.message); return; }
+    S.keepOpen = { from: 'wo-' + w.date, to: 'wo-' + w.date };
+    persist({ plan: true }); render();
+  }
   function editCtl(w) {
     if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return '';
     var orig = w.orig || w.date, t = today(), mon = E.mondayOf(E.parseYmd(w.date)), h = '';
@@ -697,8 +735,8 @@
       if (w.edited !== 'short') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
     }
     h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="skip">Overslaan</button>';
-    if (w.edited) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
-    h += '</div>';
+    if (w.edited || w.kmSet) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
+    h += '</div>' + kmCtl(w, orig);
     if (days) h += '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar (staat daar al een training, dan wisselen ze om):</div><div class="days">' + days + '</div>';
     return h + '</div>';
   }
@@ -1161,6 +1199,7 @@
       case 'cal-sync': calSync(true); break;
       case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
       case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
+      case 'wo-km': kmSet(b.getAttribute('data-o'), +b.getAttribute('data-km')); break;
       case 'wo-edit': editWo(b.getAttribute('data-o'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
       case 'per-set': var pf = S.perForm || {}; setPeriod({ mode: pf.mode || 'rustig', from: pf.from || today(), to: pf.to || null }); break;
       case 'per-stop': setPeriod(null); break;
