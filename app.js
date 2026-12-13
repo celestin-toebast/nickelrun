@@ -147,6 +147,7 @@
     S.busy = ''; if (!restored) S.notes = [];
     await persist({ months: res.months });
     if (restored) toast('Back-up teruggezet' + (restored.plan ? ' met je schema' : '') + '.');
+    setTimeout(nkCelebrate, 400);
     if (S.plan && res.added + res.upgraded > 0) {
       var r = E.adaptPlan(S.plan, S.acts, S.profile, today());
       if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); }
@@ -301,6 +302,8 @@
     else if (!f.date) errs.push('Kies een wedstrijddatum.');
     else if (f.date <= today()) errs.push('De wedstrijddatum moet in de toekomst liggen.');
     if (f.days.length < 2 || f.days.length > 6) errs.push('Kies 2 tot 6 trainingsdagen.');
+    if (isNikki() && f.days.length > 3) errs.push('🙅‍♂️ Foei Nikki! Meer dan 3 loopdagen mag niet van Célestin.');
+    if (isNikki() && f.startVol !== '' && autoStartVol() && parseFloat(String(f.startVol).replace(',', '.')) > autoStartVol() * 1.15 + 2) errs.push('🙅‍♂️ Foei Nikki! Je vult meer kilometers in dan je echt loopt (' + kmS(autoStartVol()) + ' km per week). Dat mag niet van Célestin.');
     var gt = f.goalTime ? parseTime(f.goalTime) : null;
     if (f.goalTime && !gt) errs.push('Doeltijd niet herkend. Gebruik bijvoorbeeld 50:00 of 1:45:00.');
     if (errs.length) { toast(errs[0]); return; }
@@ -423,6 +426,103 @@
     'Hup Nikki! Elke kilometer is een cadeautje voor maart. 🎁',
     'Lekker lopen in de kou, je bent een kanjer! ❄️'
   ];
+
+  /* ---------- alleen voor Nikki: stickers, mijlpalen, confetti en de Foei-rem van Célestin ---------- */
+  var STICKERS = ['🦄', '🐢', '🍩', '🌈', '🐧', '🦊', '🍓', '⭐', '🐝', '🧁', '🦋', '🐼', '🍕', '🎈', '🐞', '🌻', '🐳', '🍦', '🦔', '🍪'];
+  var MILESTONES = [
+    [10, '10 km! Je eerste mijlpaal. Célestin is nu al trots. 🏅'],
+    [25, '25 km! Je benen zijn officieel van staal. 💪'],
+    [50, '50 km! Dat is Groningen–Assen heen en bijna terug. 🎉'],
+    [100, '100 km! Célestin trakteert op taart. 🍰'],
+    [150, '150 km! Hardloopkoningin in opleiding. 👑'],
+    [200, '200 km! Legende. Célestin maakt een buiging. 🙇‍♂️'],
+    [300, '300 km! Hier is geen grap meer voor, alleen respect. 🏆']
+  ];
+  var STRAF = [
+    'Straf: morgen een rustdag op de bank met je favoriete serie. 🛋️',
+    'Straf: tien minuten stretchen terwijl je aan chocola denkt. 🍫',
+    'Straf: Célestin wil een foto van jou met je benen omhoog. 📸',
+    'Straf: schrijf tien keer "rustig is het nieuwe snel". 😉',
+    'Straf: een warme chocomelk drinken en níét gaan lopen. ☕'
+  ];
+  function nkHash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+  function nkSticker(date) { return STICKERS[nkHash(date + 'nk') % STICKERS.length]; }
+  function nkDoneList(ann, t) {
+    var out = []; ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.state === 'done' && w.date <= t) out.push(w); }); });
+    return out;
+  }
+  function nkTotalKm(t) {
+    var from = S.plan && S.plan.created || '0000';
+    return S.acts.reduce(function (s, a) { var d = E.actYmd(a); return a.sport === 'run' && d >= from && d <= t ? s + a.dist / 1000 : s; }, 0);
+  }
+  function nkStreak(ann, cur) {
+    var n = 0;
+    for (var i = cur - 1; i >= 0; i--) {
+      var ws = ann.weeks[i].workouts; if (!ws.length) break;
+      if (ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; })) n++; else break;
+    }
+    return n;
+  }
+  /* wat er de afgelopen 8 dagen te veel was */
+  function nkFoei(ann, t) {
+    var P = ann.paces, reasons = [], planned = {}, since = E.ymd(E.addDays(E.parseYmd(t), -7));
+    ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) {
+      planned[w.date] = 1;
+      if (w.date < since || w.date > t || !w.actual) return;
+      var dn = fmtD(w.date, { weekday: 'long' });
+      if (w.actual.km > w.km * 1.15 && w.actual.km - w.km >= 1) reasons.push('Op ' + dn + ' liep je ' + kmS(w.actual.km) + ' km, terwijl er ' + kmS(w.km) + ' km op het schema stond.');
+      if ((w.type === 'easy' || w.type === 'long') && w.actual.pace && w.actual.pace < P.easyFast - 10) reasons.push('Je rustige loop op ' + dn + ' ging in ' + E.fmtPace(w.actual.pace) + '/km. Rustig is écht rustig: niet sneller dan ' + E.fmtPace(P.easyFast) + '/km.');
+    }); });
+    var extra = {};
+    S.acts.forEach(function (a) { var d = E.actYmd(a); if (a.sport === 'run' && d >= since && d <= t && !planned[d] && (!S.plan.created || d >= S.plan.created)) extra[d] = 1; });
+    Object.keys(extra).sort().forEach(function (d) { reasons.push('Op ' + fmtD(d, { weekday: 'long' }) + ' liep je, maar dat was een rustdag.'); });
+    var cw = ann.weeks[E.currentWeekIdx(S.plan, t)];
+    if (cw && cw.plannedKm > 0 && cw.actualKm > cw.plannedKm * 1.1 + 1) reasons.push('Deze week zit je al op ' + kmS(cw.actualKm) + ' km, het plan is ' + kmS(cw.plannedKm) + ' km.');
+    return reasons;
+  }
+  function nkCards(ann, t) {
+    if (!isNikki() || !ann) return '';
+    var h = '', foei = nkFoei(ann, t);
+    if (foei.length) {
+      h += '<div class="foei" role="alert"><div class="foei-h"><span class="foei-ico" aria-hidden="true">🙅‍♂️</span><div><b>Foei Nikki!</b><br>Dat mag niet van Célestin.</div></div><ul>' + foei.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' +
+        '<p class="small" style="margin:8px 0 0">Te snel te veel is de nummer één oorzaak van blessures. Liever een paar weken saai dan maanden aan de kant.</p>' +
+        '<p class="foei-straf">' + esc(STRAF[nkHash(t) % STRAF.length]) + '</p></div>';
+    }
+    var done = nkDoneList(ann, t), km = nkTotalKm(t), streak = nkStreak(ann, E.currentWeekIdx(S.plan, t));
+    var next = MILESTONES.filter(function (m) { return m[0] > km; })[0], got = MILESTONES.filter(function (m) { return m[0] <= km; }).pop();
+    h += '<div class="card sticker-card"><h2>Nikki\'s stickerboek</h2>' +
+      '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op.</p>' +
+      (done.length ? '<div class="stickers">' + done.slice(-40).map(function (w) { return '<span title="' + esc(fmtD(w.date, { day: 'numeric', month: 'short' }) + ': ' + w.title) + '">' + nkSticker(w.date) + '</span>'; }).join('') + '</div>' : '<p class="small">Nog leeg. Je eerste sticker komt na je eerste training. 🌟</p>') +
+      '<div class="nk-stats"><span><b>' + done.length + '</b> stickers</span><span><b>' + kmS(km) + '</b> km gelopen</span>' + (streak ? '<span>🔥 <b>' + streak + '</b> ' + (streak === 1 ? 'week' : 'weken') + ' alles gedaan</span>' : '') + '</div>' +
+      (got ? '<p class="nk-got">' + esc(got[1]) + '</p>' : '') +
+      (next ? '<div class="nk-next small">Volgende mijlpaal: ' + next[0] + ' km<div class="bar"><i style="width:' + Math.min(100, Math.round(km / next[0] * 100)) + '%"></i></div></div>' : '') + '</div>';
+    return h;
+  }
+  /* confetti bij een nieuw voltooide training (één keer per training) */
+  function nkCelebrate() {
+    if (!isNikki() || !S.plan) return;
+    var t = today(), ann = E.annotate(S.plan, S.acts, t), seen = {};
+    try { seen = JSON.parse(localStorage.getItem('sr:nk:seen') || '{}') || {}; } catch (e) { seen = {}; }
+    var first = !Object.keys(seen).length, recent = E.ymd(E.addDays(E.parseYmd(t), -3)), fresh = null;
+    nkDoneList(ann, t).forEach(function (w) { if (!seen[w.date]) { seen[w.date] = 1; if (!first && w.date >= recent) fresh = w; } });
+    try { localStorage.setItem('sr:nk:seen', JSON.stringify(seen)); } catch (e) { /* geen opslag */ }
+    if (!fresh) return;
+    confetti();
+    setTimeout(function () { toast(nkSticker(fresh.date) + ' Gelukt! ' + fresh.title + ' staat erop. Nieuwe sticker voor je boek. – Célestin'); }, 300);
+  }
+  function confetti() {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var c = document.createElement('canvas'), ctx = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight, cols = ['#ff5c8a', '#ffc93c', '#2a6fb0', '#6fd3a6', '#b388ff', '#ff8a3d'];
+    c.setAttribute('aria-hidden', 'true'); c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9999';
+    document.body.appendChild(c);
+    var ps = []; for (var i = 0; i < 140; i++) ps.push({ x: W / 2 + (Math.random() - 0.5) * W * 0.3, y: H * 0.35, vx: (Math.random() - 0.5) * 12, vy: -6 - Math.random() * 9, r: 4 + Math.random() * 5, a: Math.random() * 6.28, va: (Math.random() - 0.5) * 0.3, c: cols[i % cols.length] });
+    var t0 = performance.now();
+    (function step(now) {
+      var dt = now - t0; ctx.clearRect(0, 0, W, H);
+      ps.forEach(function (p) { p.vy += 0.32; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.globalAlpha = Math.max(0, 1 - dt / 2800); ctx.fillStyle = p.c; ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r); ctx.restore(); });
+      if (dt < 2800) requestAnimationFrame(step); else c.remove();
+    })(t0);
+  }
   var snowRun = null;
   function snow(on, mode) {
     var c = document.getElementById('snow');
@@ -470,7 +570,7 @@
     return '<div class="xmas-banner">' + msg + (isNikki() ? ' Ho-ho-hup Nikki!' : '') + '</div>';
   }
 
-  function isNikki() { return /^\s*nik+i/i.test(S.profile.name || ''); }
+  function isNikki() { return /^\s*nik+i/i.test(S.profile.name || '') || /[?&]nikki\b/.test(location.search); }
   function cheer(w) {
     if (!isNikki() || !w) return '';
     var h = 0; for (var i = 0; i < w.date.length; i++) h = (h * 31 + w.date.charCodeAt(i)) >>> 0;
@@ -596,6 +696,7 @@
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
+    h += nkCards(ann, t);
     h += feelCard(t);
     // volgende training
     h += '<div class="grid g2">';
@@ -683,6 +784,7 @@
     var i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d);
     if (days.length < 2) { toast('Minimaal 2 loopdagen per week.'); return; }
     if (days.length > 6) { toast('Maximaal 6 loopdagen per week, je hebt rust nodig.'); return; }
+    if (isNikki() && days.length > plan.spec.days.length && i < 0) { toast('🙅‍♂️ Foei Nikki! Een extra loopdag mag niet van Célestin. Verschuif liever een training naar een andere dag.'); return; }
     var longDay = ov && days.indexOf(ov.longDay) >= 0 ? ov.longDay : (days.indexOf(plan.spec.longDay) >= 0 ? plan.spec.longDay : days.slice().sort(function (a, b) { return a - b; }).pop());
     S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w;
     persist({ plan: true }); render();
@@ -1075,7 +1177,8 @@
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
-    icuImport(false).then(function () { icuSync(false); });
+    setTimeout(nkCelebrate, 600);
+    icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {
       if (isNikki() && S.plan && localStorage.getItem('sr:cheer') !== today()) {
         var tw = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === today()) tw = w; }); });

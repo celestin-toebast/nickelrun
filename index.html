@@ -145,6 +145,20 @@ details.pastwk>summary::-webkit-details-marker{display:none}
 details.pastwk>summary::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .15s}
 details.pastwk[open]>summary::before{transform:rotate(90deg)}
 #beheer{scroll-margin-top:80px}
+.foei{border:2px solid #e0445a;background:linear-gradient(135deg,#fff3f4,#ffe6ea);color:#5a1220;border-radius:16px;padding:14px 16px;margin:14px 0;animation:foei-wiggle .6s ease-in-out 1}
+.foei-h{display:flex;gap:12px;align-items:center;font-size:17px;line-height:1.3}
+.foei-ico{font-size:40px;line-height:1}
+.foei ul{margin:10px 0 0;padding-left:20px}.foei li{margin:4px 0}
+.foei-straf{margin:10px 0 0;font-weight:650;background:#fff;border-radius:10px;padding:8px 10px;border:1px dashed #e0445a}
+@keyframes foei-wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-1.5deg)}40%{transform:rotate(1.5deg)}60%{transform:rotate(-1deg)}80%{transform:rotate(1deg)}}
+@media (prefers-reduced-motion:reduce){.foei{animation:none}}
+@media (prefers-color-scheme:dark){.foei{background:linear-gradient(135deg,#3a1520,#2c1119);color:#ffd9df}.foei-straf{background:#1f0d12}}
+.sticker-card .stickers{display:flex;flex-wrap:wrap;gap:6px;font-size:28px;line-height:1.2}
+.sticker-card .stickers span{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--surface-2);transform:rotate(var(--r,0))}
+.sticker-card .stickers span:nth-child(3n){--r:-6deg}.sticker-card .stickers span:nth-child(3n+1){--r:5deg}
+.nk-stats{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0 0;font-size:14px;color:var(--text-2)}.nk-stats b{color:var(--text)}
+.nk-got{margin:10px 0 0;font-weight:650}
+.nk-next{margin-top:10px;color:var(--text-2)}.nk-next .bar{height:8px;border-radius:5px;background:var(--surface-2);margin-top:5px;overflow:hidden}.nk-next .bar i{display:block;height:100%;background:linear-gradient(90deg,#ff5c8a,#ffc93c)}
 /* kerstsfeer (1 dec t/m 6 jan, uit te zetten bij Instellingen) */
 body.xmas{--accent:#c8102e;--series-1:#c8102e;--long:#c8102e;--ok:#1d7a3b;--bg:#fbf8f3}
 @media (prefers-color-scheme:dark){body.xmas{--accent:#ff5a6e;--series-1:#ff5a6e;--long:#ff5a6e;--ok:#5bd17d;--bg:#101614}}
