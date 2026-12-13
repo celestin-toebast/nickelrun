@@ -282,6 +282,7 @@
     var longDay = days.indexOf(spec.longDay) >= 0 ? spec.longDay : days[days.length - 1];
     var dayF = n <= 2 ? 0.6 : n === 3 ? 0.75 : n === 4 ? 0.9 : 1;
     var cap = G.peakCap * dayF;
+    if (spec.peakKm > 0) cap = Math.min(cap, spec.peakKm); // vastgezet weekvolume (bijv. meer dagen, niet meer km)
     var v0 = Math.max(spec.startVol || 0, 8);
 
     var pred = predictTime(vdot, G.dist), predPace = pred / (G.dist / 1000);
@@ -333,6 +334,7 @@
       if (wi < B) { kind = isRec(wi) ? 'recovery' : 'build'; phase = phaseOf(wi); }
       else { kind = wi === W - 1 ? 'race' : 'taper'; phase = 'taper'; }
       if (wi >= curIdx && scale !== 1) vol *= scale;
+      if (spec.volCaps && spec.volCaps[wi] > 0) vol = Math.min(vol, spec.volCaps[wi]);
       var wk = { idx: wi, start: ymd(mon), kind: kind, phase: phase, targetKm: Math.round(vol * 10) / 10, workouts: [] };
       var parity = wi % 2 === 0;
       if (kind === 'race') wk.workouts = raceWeek(mon, raceD, days, vol, S, P, G, spec, goalPace, predPace);
@@ -342,7 +344,7 @@
           wd = ov.days.slice().sort(function (a, b) { return a - b; });
           wl = wd.indexOf(ov.longDay) >= 0 ? ov.longDay : wd[wd.length - 1];
         }
-        wk.workouts = genWeek(mon, wd, wl, wd.length, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi], !!(ov && ov.days && ov.days.length >= 2));
+        wk.workouts = genWeek(mon, wd, wl, wd.length, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi], !!(ov && ov.days && ov.days.length >= 2) || !!spec.forceDays);
       }
       wk.workouts = applyAdjust(wk.workouts, spec, S, P);
       wk.workouts.forEach(function (w) {
@@ -380,8 +382,10 @@
         if (phase === 'peak' || kind === 'taper') return qIntervals(S, P, p, s, goal, kind === 'taper' ? 'peak' : phase, goalPace);
         return parity ? qTempo(S, P, p, s, goal, parity) : qIntervals(S, P, p, s, goal, phase, goalPace);
       };
+      if (force && V < 16) { var b0 = build; build = function (x) { var q0 = b0(x); q0.steps = q0.steps.map(function (st) { return st.kind === 'warmup' && st.dist > 1500 ? Object.assign({}, st, { dist: 1500 }) : st.kind === 'cooldown' && st.dist > 1000 ? Object.assign({}, st, { dist: 1000 }) : st; }); return q0; }; }
       var s = sc, q = build(s), km = stepsKm(q.steps);
       var capQ = (numQ === 2 ? 0.24 : 0.38) * V;
+      if (force) { var nE = days.filter(function (x) { return roles[x] === 'E'; }).length, mk = minKm(spec); capQ = Math.min(capQ, Math.max(3, V - Math.max(4, mk) - mk * nE)); }
       for (var it = 0; it < 10 && km > capQ; it++) { s *= 0.85; q = build(s); km = stepsKm(q.steps); }
       qWork[d] = q; qKm += km;
     });
@@ -400,6 +404,11 @@
     easyDays = easyDays.slice(0, keepN);
     var per = easyDays.length ? clamp(rem / easyDays.length, MINK, Math.max(6, MINK, longKm * 0.75)) : 0;
     per = roundHalf(per);
+    if (force) { // meer dagen, niet meer km: lange en rustige loop inkorten tot het weekvolume weer klopt
+      var ex = longKm + qKm + per * easyDays.length - V;
+      if (ex > 0.25) { var cutL = Math.min(ex, Math.max(0, longKm - LMIN)); longKm = roundHalf(longKm - cutL); ex -= cutL; }
+      if (ex > 0.25 && easyDays.length) per = roundHalf(Math.max(MINK, per - ex / easyDays.length));
+    }
     var stridesLeft = phase === 'peak' || kind === 'taper' ? 1 : 2, easyIdx = 0;
     days.forEach(function (d) {
       if (dropped[d]) return;
@@ -729,16 +738,25 @@
 
   /* Andere loopdagen voor één week. Alleen die week wordt opnieuw opgebouwd; de rest van het schema blijft staan. */
   /* vaste loopdagen voor alle komende weken; aanpassingen per week en per training vanaf vandaag vervallen */
-  function setBaseDays(plan, days, longDay, todayStr) {
+  function setBaseDays(plan, days, longDay, todayStr, keepVolume) {
     var spec = JSON.parse(JSON.stringify(plan.spec)), cur = currentWeekIdx(plan, todayStr);
+    if (keepVolume && days.length > spec.days.length) {
+      // wat er per week werkelijk gepland stond blijft het maximum; daarna niet boven de hoogste week
+      var peak = Math.max.apply(null, plan.weeks.map(function (w) { return w.plannedKm || 0; }).concat([0]));
+      if (peak > 0) spec.peakKm = spec.peakKm > 0 ? Math.min(spec.peakKm, peak) : peak;
+      spec.volCaps = spec.volCaps || {};
+      plan.weeks.forEach(function (w) { if (w.idx >= cur && w.plannedKm > 0) spec.volCaps[w.idx] = Math.min(spec.volCaps[w.idx] || 999, w.plannedKm); });
+      spec.forceDays = true; // elke gekozen dag krijgt een loop; de andere loopjes worden korter
+    }
     spec.days = days.slice().sort(function (a, b) { return a - b; });
     spec.longDay = spec.days.indexOf(longDay) >= 0 ? longDay : spec.days[spec.days.length - 1];
     if (spec.weekDays) Object.keys(spec.weekDays).forEach(function (k) { if (+k >= cur) delete spec.weekDays[k]; });
     ['edits', 'kmEdits'].forEach(function (key) { if (spec[key]) Object.keys(spec[key]).forEach(function (d) { if (d >= todayStr) delete spec[key][d]; }); });
     return rebuild(plan, spec, todayStr);
   }
-  function setWeekDays(plan, idx, days, longDay, todayStr) {
+  function setWeekDays(plan, idx, days, longDay, todayStr, keepVolume) {
     var spec = JSON.parse(JSON.stringify(plan.spec)), today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
+    if (keepVolume && plan.weeks[idx] && plan.weeks[idx].plannedKm > 0) { spec.volCaps = spec.volCaps || {}; spec.volCaps[idx] = Math.min(spec.volCaps[idx] || 999, plan.weeks[idx].plannedKm); }
     spec.weekDays = spec.weekDays || {};
     spec.weekDays[idx] = { days: days.slice().sort(function (a, b) { return a - b; }), longDay: longDay };
     // losse aanpassingen in deze week vervallen: de week wordt opnieuw ingedeeld

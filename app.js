@@ -884,9 +884,9 @@
     var i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d);
     if (days.length < 2) { toast('Minimaal 2 loopdagen per week.'); return; }
     if (days.length > 6) { toast('Maximaal 6 loopdagen per week, je hebt rust nodig.'); return; }
-    if (isNikki() && days.length > plan.spec.days.length && i < 0) { toast('🙅‍♂️ Foei Nikki! Een extra loopdag mag niet van Célestin. Verschuif liever een training naar een andere dag.'); return; }
+    if (isNikki() && days.length > 3 && i < 0) { toast('🙅‍♂️ Foei Nikki! Meer dan 3 loopdagen mag niet van Célestin.'); return; }
     var longDay = ov && days.indexOf(ov.longDay) >= 0 ? ov.longDay : (days.indexOf(plan.spec.longDay) >= 0 ? plan.spec.longDay : days.slice().sort(function (a, b) { return a - b; }).pop());
-    S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
+    S.plan = E.setWeekDays(plan, w, days, longDay, today(), isNikki()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
     persist({ plan: true }); render();
     if (days.length < 3) toast('Let op: met 2 loopdagen wordt elke training langer en zwaarder.');
   }
@@ -894,7 +894,7 @@
     var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
     var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
     if (days.indexOf(d) < 0) days.push(d);
-    S.plan = E.setWeekDays(plan, w, days, d, today()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
+    S.plan = E.setWeekDays(plan, w, days, d, today(), isNikki()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
     persist({ plan: true }); render();
     toast('Lange duurloop staat nu op ' + DOW_LONG[d] + '. De andere trainingen van die week zijn opnieuw ingedeeld; losse aanpassingen in die week vervallen.');
   }
@@ -977,10 +977,12 @@
     var f = S.sdForm, plan = S.plan; if (!f || !plan) return;
     if (f.days.length < 2) { toast('Kies minimaal 2 loopdagen.'); return; }
     if (f.days.length > 6) { toast('Maximaal 6 loopdagen, je hebt rust nodig.'); return; }
-    if (isNikki() && (f.days.length > plan.spec.days.length || f.days.length > 3)) { toast('🙅‍♂️ Foei Nikki! Meer loopdagen mag niet van Célestin. Kies andere dagen, maar niet meer.'); return; }
+    if (isNikki() && f.days.length > 3) { toast('🙅‍♂️ Foei Nikki! Meer dan 3 loopdagen mag niet van Célestin.'); return; }
+    var more = f.days.length > plan.spec.days.length;
     if (f.days.indexOf(f.longDay) < 0) f.longDay = Math.max.apply(null, f.days);
-    try { S.plan = E.setBaseDays(plan, f.days, f.longDay, today()); } catch (e) { toast(e.message); return; }
+    try { S.plan = E.setBaseDays(plan, f.days, f.longDay, today(), isNikki()); } catch (e) { toast(e.message); return; }
     S.sdForm = null; persist({ plan: true }); render();
+    if (isNikki() && more) { toast('Oké Nikki, ' + f.days.length + ' keer lopen mag. Maar niet meer kilometers: de loopjes worden korter. Zo wil Célestin het. 🙅‍♂️😉'); return; }
     toast('Loopdagen aangepast: ' + S.plan.spec.days.map(function (d) { return E.DOW[d]; }).join(', ') + ', lange duurloop op ' + DOW_LONG[S.plan.spec.longDay] + '.' + (f.days.length === 2 ? ' Met 2 dagen is elke loop een kerntraining.' : ''));
   }
   function manageCard() {
