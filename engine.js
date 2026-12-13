@@ -728,6 +728,15 @@
   }
 
   /* Andere loopdagen voor één week. Alleen die week wordt opnieuw opgebouwd; de rest van het schema blijft staan. */
+  /* vaste loopdagen voor alle komende weken; aanpassingen per week en per training vanaf vandaag vervallen */
+  function setBaseDays(plan, days, longDay, todayStr) {
+    var spec = JSON.parse(JSON.stringify(plan.spec)), cur = currentWeekIdx(plan, todayStr);
+    spec.days = days.slice().sort(function (a, b) { return a - b; });
+    spec.longDay = spec.days.indexOf(longDay) >= 0 ? longDay : spec.days[spec.days.length - 1];
+    if (spec.weekDays) Object.keys(spec.weekDays).forEach(function (k) { if (+k >= cur) delete spec.weekDays[k]; });
+    ['edits', 'kmEdits'].forEach(function (key) { if (spec[key]) Object.keys(spec[key]).forEach(function (d) { if (d >= todayStr) delete spec[key][d]; }); });
+    return rebuild(plan, spec, todayStr);
+  }
   function setWeekDays(plan, idx, days, longDay, todayStr) {
     var spec = JSON.parse(JSON.stringify(plan.spec)), today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
     spec.weekDays = spec.weekDays || {};
@@ -848,7 +857,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, editKm: editKm, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, editKm: editKm, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

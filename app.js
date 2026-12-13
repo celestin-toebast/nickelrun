@@ -311,7 +311,7 @@
     var vol = f.startVol !== '' ? parseFloat(String(f.startVol).replace(',', '.')) : autoStartVol();
     var spec = { minKm: (isFinite(vol) && vol >= 20) ? 5 : 3, goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
     var np; try { np = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
-    nkArchive(); nkBank(); S.plan = np; persist({ profile: true });
+    nkArchive(); nkBank(); S.plan = np; S.sdForm = null; persist({ profile: true });
     S.notes = []; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0);
   }
   function adaptNow() {
@@ -886,7 +886,7 @@
     if (days.length > 6) { toast('Maximaal 6 loopdagen per week, je hebt rust nodig.'); return; }
     if (isNikki() && days.length > plan.spec.days.length && i < 0) { toast('🙅‍♂️ Foei Nikki! Een extra loopdag mag niet van Célestin. Verschuif liever een training naar een andere dag.'); return; }
     var longDay = ov && days.indexOf(ov.longDay) >= 0 ? ov.longDay : (days.indexOf(plan.spec.longDay) >= 0 ? plan.spec.longDay : days.slice().sort(function (a, b) { return a - b; }).pop());
-    S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w;
+    S.plan = E.setWeekDays(plan, w, days, longDay, today()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
     persist({ plan: true }); render();
     if (days.length < 3) toast('Let op: met 2 loopdagen wordt elke training langer en zwaarder.');
   }
@@ -894,7 +894,7 @@
     var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
     var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
     if (days.indexOf(d) < 0) days.push(d);
-    S.plan = E.setWeekDays(plan, w, days, d, today()); S.openWk = w;
+    S.plan = E.setWeekDays(plan, w, days, d, today()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
     persist({ plan: true }); render();
     toast('Lange duurloop staat nu op ' + DOW_LONG[d] + '. De andere trainingen van die week zijn opnieuw ingedeeld; losse aanpassingen in die week vervallen.');
   }
@@ -916,7 +916,7 @@
       var end = E.ymd(E.addDays(E.parseYmd(wk.start), 6));
       return '<details class="wk' + (isCur ? ' cur' : '') + '" data-k="wk-' + wk.idx + '"' + (isCur || S.openWk === wk.idx ? ' open' : '') + '><summary><div><b>' + (isCur ? 'Deze week' : 'Week ' + (wk.idx + 1)) + '</b> <span class="muted">' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</span><div class="small muted">' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</div></div>' +
         '<div class="small"><b>' + kmS(ak) + '</b> / ' + kmS(pk) + ' km</div><div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div></summary>' +
-        wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + (function () { var r = weekDaysRow(S.plan, wk, cur); return r ? '<details class="wkedit"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>' : ''; })() + '</details>';
+        wk.workouts.map(function (w) { return workoutCard(w, true); }).join('') + (function () { var r = weekDaysRow(S.plan, wk, cur); return r ? '<details class="wkedit" data-k="wkedit-' + wk.idx + '"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>' : ''; })() + '</details>';
     }
     rest.forEach(function (wk) { h += weekHtml(wk); });
     if (past.length) h += '<details class="pastwk"' + (S.openWk != null && S.openWk < cur ? ' open' : '') + '><summary>Eerdere weken (' + past.length + ')</summary>' + past.slice().reverse().map(weekHtml).join('') + '</details>';
@@ -965,12 +965,31 @@
     return h + '</div>';
   }
 
+  function baseDaysCtl(plan) {
+    var f = S.sdForm || (S.sdForm = { days: plan.spec.days.slice(), longDay: plan.spec.longDay });
+    var same = f.days.slice().sort().join() === plan.spec.days.slice().sort().join() && f.longDay === plan.spec.longDay;
+    return '<h3 style="margin-top:16px">Vaste loopdagen</h3><p class="muted small" style="margin:0 0 8px">Geldt voor alle komende weken. Wat je per week of per training had aangepast, vervalt vanaf vandaag.</p>' +
+      '<div class="days">' + E.DOW.map(function (d, i) { return '<button data-a="sd-day" data-d="' + i + '" aria-pressed="' + (f.days.indexOf(i) >= 0) + '">' + d + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-top:8px"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Lange duurloop op<select data-sd="long">' + f.days.slice().sort(function (a, b) { return a - b; }).map(function (d) { return '<option value="' + d + '"' + (f.longDay === d ? ' selected' : '') + '>' + DOW_LONG[d] + '</option>'; }).join('') + '</select></label>' +
+      '<button class="btn primary" data-a="sd-apply"' + (same ? ' disabled' : '') + '>Toepassen op alle weken</button></div>';
+  }
+  function baseDaysApply() {
+    var f = S.sdForm, plan = S.plan; if (!f || !plan) return;
+    if (f.days.length < 2) { toast('Kies minimaal 2 loopdagen.'); return; }
+    if (f.days.length > 6) { toast('Maximaal 6 loopdagen, je hebt rust nodig.'); return; }
+    if (isNikki() && (f.days.length > plan.spec.days.length || f.days.length > 3)) { toast('🙅‍♂️ Foei Nikki! Meer loopdagen mag niet van Célestin. Kies andere dagen, maar niet meer.'); return; }
+    if (f.days.indexOf(f.longDay) < 0) f.longDay = Math.max.apply(null, f.days);
+    try { S.plan = E.setBaseDays(plan, f.days, f.longDay, today()); } catch (e) { toast(e.message); return; }
+    S.sdForm = null; persist({ plan: true }); render();
+    toast('Loopdagen aangepast: ' + S.plan.spec.days.map(function (d) { return E.DOW[d]; }).join(', ') + ', lange duurloop op ' + DOW_LONG[S.plan.spec.longDay] + '.' + (f.days.length === 2 ? ' Met 2 dagen is elke loop een kerntraining.' : ''));
+  }
   function manageCard() {
     if (!S.plan) return '';
     var plan = S.plan, h = '<div class="card" id="beheer" style="margin-top:14px"><h2>Schema beheren</h2>' +
       '<p class="muted small" style="margin:0 0 10px">Na elke upload past NickelRun het schema automatisch aan: lager volume als je veel hebt gemist, nieuwe tempo\'s als je fitter wordt. Het volume stijgt nooit extra als je méér liep dan gepland.' + (window.LCIcu && window.LCIcu.configured() && window.LCIcu.wanted() ? ' Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin.' : '') + '</p>' +
       '<div class="row"><button class="btn primary" data-a="adapt">Pas schema nu aan op mijn data</button>' + (window.LCIcu && window.LCIcu.configured() ? '<button class="btn" data-a="icu-send">Stuur naar Intervals.icu</button>' : '') + '</div>' +
       '<h3 style="margin-top:16px">Kortste loop</h3><div class="row"><select data-min="1">' + [3, 4, 5, 6].map(function (k) { return '<option value="' + k + '"' + ((plan.spec.minKm || 5) === k ? ' selected' : '') + '>' + k + ' km</option>'; }).join('') + '</select><span class="muted small">Geen training korter dan dit (behalve bij Terugkomen na blessure). Bij weinig kilometers per week krijg je dan minder, maar langere loopjes.</span></div>' +
+      baseDaysCtl(plan) +
       '<h3 style="margin-top:16px">Exporteren</h3><div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:6px">Voor<select data-f="exportScope"><option value="7"' + (S.exportScope === '7' ? ' selected' : '') + '>komende 7 dagen</option><option value="14"' + (S.exportScope === '14' ? ' selected' : '') + '>komende 14 dagen</option><option value="all"' + (S.exportScope === 'all' ? ' selected' : '') + '>heel schema</option></select></label>' +
       '<button class="btn" data-a="ics">Agenda (.ics)</button><button class="btn" data-a="watch">Workouts voor horloge (.zip)</button></div>';
     if (plan.log && plan.log.length) {
@@ -1199,6 +1218,11 @@
       case 'cal-sync': calSync(true); break;
       case 'cal-off': window.LCGcal.disconnect(); CAL.state = ''; CAL.msg = ''; toast('Ontkoppeld. De bestaande agenda blijft staan; verwijder die zelf in Google Agenda als je wilt.'); render(); break;
       case 'cal-cid': var ci = document.querySelector('[data-cal="cid"]'); if (ci && ci.value.trim()) { window.LCGcal.setClientId(ci.value); render(); } break;
+      case 'sd-day': var sdF = S.sdForm, sd = +b.getAttribute('data-d'), si = sdF.days.indexOf(sd);
+        if (si >= 0) sdF.days.splice(si, 1); else sdF.days.push(sd);
+        if (sdF.days.indexOf(sdF.longDay) < 0 && sdF.days.length) sdF.longDay = Math.max.apply(null, sdF.days);
+        render(); break;
+      case 'sd-apply': baseDaysApply(); break;
       case 'wo-km': kmSet(b.getAttribute('data-o'), +b.getAttribute('data-km')); break;
       case 'wo-edit': editWo(b.getAttribute('data-o'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
       case 'per-set': var pf = S.perForm || {}; setPeriod({ mode: pf.mode || 'rustig', from: pf.from || today(), to: pf.to || null }); break;
@@ -1230,7 +1254,7 @@
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
       case 'newplan': S.confirm = 'newplan'; render(); break;
-      case 'newplan-yes': nkArchive(); persist({ profile: true }); S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0); break;
+      case 'newplan-yes': S.sdForm = null; nkArchive(); persist({ profile: true }); S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0); break;
       case 'wipe': S.confirm = 'wipe'; render(); break;
       case 'wipe-yes': S.confirm = ''; wipeAll().then(function () { S.importLog = null; render(); toast('Alle gegevens gewist.'); }); break;
       case 'confirm-no': S.confirm = ''; render(); break;
@@ -1250,6 +1274,7 @@
       toast('Kortste loop is nu ' + el.value + ' km. Je schema is vanaf vandaag opnieuw ingedeeld.'); return;
     }
     if (f === 'goal') { S.form.goal = el.value; render(); return; }
+    if (el.getAttribute('data-sd') === 'long' && S.sdForm) { S.sdForm.longDay = +el.value; render(); return; }
     if (f === 'longDay') { S.form.longDay = +el.value; return; }
     if (p) {
       var v = el.value.trim();
