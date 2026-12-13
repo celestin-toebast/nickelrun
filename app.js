@@ -438,6 +438,29 @@
     [200, '200 km! Legende. Célestin maakt een buiging. 🙇‍♂️'],
     [300, '300 km! Hier is geen grap meer voor, alleen respect. 🏆']
   ];
+  var MILESTONES_ALL = [
+    [10, '10 km! De eerste mijlpaal staat erop. 🏅'],
+    [25, '25 km! Je benen zijn officieel van staal. 💪'],
+    [50, '50 km! Een halve eeuw aan kilometers. 🎉'],
+    [100, '100 km! Tijd voor taart. 🍰'],
+    [150, '150 km! Dit gaat ergens heen. 🚀'],
+    [200, '200 km! Legendarisch. 🙇'],
+    [300, '300 km! Hier is geen grap meer voor, alleen respect. 🏆'],
+    [500, '500 km! Een halve duizend. Ongekend. 🌍']
+  ];
+  /* levels: XP = 10 per km + 25 per voltooide training + 50 per week op rij alles gedaan */
+  var LEVELS = [[0, 'Bankzitter', '🛋️'], [100, 'Rondjesloper', '👟'], [250, 'Parkrenner', '🌳'], [500, 'Kilometervreter', '🍽️'], [800, 'Duurloopdier', '🐎'], [1200, 'Tempobeest', '⚡'], [1700, 'Asfaltheld', '🦸'], [2300, 'Kilometerkoning', '👑'], [3000, 'Legende', '🏆']];
+  function nkLevel(xp) {
+    var i = 0; while (i + 1 < LEVELS.length && xp >= LEVELS[i + 1][0]) i++;
+    var lv = { n: i + 1, name: LEVELS[i][1], ico: LEVELS[i][2], from: LEVELS[i][0], to: LEVELS[i + 1] ? LEVELS[i + 1][0] : null };
+    if (!lv.to) { var extra = Math.floor((xp - lv.from) / 1000); lv.n += extra; if (extra) lv.name += ' ' + (extra + 1); lv.from += extra * 1000; lv.to = lv.from + 1000; }
+    if (lv.name === 'Kilometerkoning' && isNikki()) lv.name = 'Kilometerkoningin';
+    return lv;
+  }
+  function nkXp(ann, t) {
+    var done = nkDoneList(ann, t).length, km = nkTotalKm(t), st = nkStreak(ann, E.currentWeekIdx(S.plan, t));
+    return Math.round(km * 10) + done * 25 + st * 50;
+  }
   var STRAF = [
     'Straf: morgen een rustdag op de bank met je favoriete serie. 🛋️',
     'Straf: tien minuten stretchen terwijl je aan chocola denkt. 🍫',
@@ -481,17 +504,19 @@
     return reasons;
   }
   function nkCards(ann, t) {
-    if (!isNikki() || !ann) return '';
-    var h = '', foei = nkFoei(ann, t);
+    if (!ann) return '';
+    var nk = isNikki(), h = '', foei = nk ? nkFoei(ann, t) : [];
     if (foei.length) {
       h += '<div class="foei" role="alert"><div class="foei-h"><span class="foei-ico" aria-hidden="true">🙅‍♂️</span><div><b>Foei Nikki!</b><br>Dat mag niet van Célestin.</div></div><ul>' + foei.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' +
         '<p class="small" style="margin:8px 0 0">Te snel te veel is de nummer één oorzaak van blessures. Liever een paar weken saai dan maanden aan de kant.</p>' +
         '<p class="foei-straf">' + esc(STRAF[nkHash(t) % STRAF.length]) + '</p></div>';
     }
     var done = nkDoneList(ann, t), km = nkTotalKm(t), streak = nkStreak(ann, E.currentWeekIdx(S.plan, t));
-    var next = MILESTONES.filter(function (m) { return m[0] > km; })[0], got = MILESTONES.filter(function (m) { return m[0] <= km; }).pop();
-    h += '<div class="card sticker-card"><h2>Nikki\'s stickerboek</h2>' +
-      '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op.</p>' +
+    var MS = nk ? MILESTONES : MILESTONES_ALL, next = MS.filter(function (m) { return m[0] > km; })[0], got = MS.filter(function (m) { return m[0] <= km; }).pop();
+    var xp = nkXp(ann, t), lv = nkLevel(xp), nm = (S.profile.name || '').split(' ')[0];
+    h += '<div class="card sticker-card"><div class="lvl"><span class="lvl-ico" aria-hidden="true">' + lv.ico + '</span><div class="lvl-txt"><b>Level ' + lv.n + ' · ' + esc(lv.name) + '</b><div class="bar" title="' + xp + ' XP"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></div><span class="small muted">' + xp + ' XP · nog ' + (lv.to - xp) + ' tot level ' + (lv.n + 1) + '</span></div></div>' +
+      '<h2 style="margin-top:14px">' + (nm ? esc(nm) + '\'s stickerboek' : 'Stickerboek') + '</h2>' +
+      '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op. XP: 10 per km, 25 per training, 50 per week waarin je alles deed.</p>' +
       (done.length ? '<div class="stickers">' + done.slice(-40).map(function (w) { return '<span title="' + esc(fmtD(w.date, { day: 'numeric', month: 'short' }) + ': ' + w.title) + '">' + nkSticker(w.date) + '</span>'; }).join('') + '</div>' : '<p class="small">Nog leeg. Je eerste sticker komt na je eerste training. 🌟</p>') +
       '<div class="nk-stats"><span><b>' + done.length + '</b> stickers</span><span><b>' + kmS(km) + '</b> km gelopen</span>' + (streak ? '<span>🔥 <b>' + streak + '</b> ' + (streak === 1 ? 'week' : 'weken') + ' alles gedaan</span>' : '') + '</div>' +
       (got ? '<p class="nk-got">' + esc(got[1]) + '</p>' : '') +
@@ -500,15 +525,21 @@
   }
   /* confetti bij een nieuw voltooide training (één keer per training) */
   function nkCelebrate() {
-    if (!isNikki() || !S.plan) return;
+    if (!S.plan || S.demo) return;
     var t = today(), ann = E.annotate(S.plan, S.acts, t), seen = {};
+    var lv = nkLevel(nkXp(ann, t)), prevLv = null;
+    try { prevLv = +localStorage.getItem('sr:lvl') || null; localStorage.setItem('sr:lvl', lv.n); } catch (e) { /* geen opslag */ }
     try { seen = JSON.parse(localStorage.getItem('sr:nk:seen') || '{}') || {}; } catch (e) { seen = {}; }
     var first = !Object.keys(seen).length, recent = E.ymd(E.addDays(E.parseYmd(t), -3)), fresh = null;
     nkDoneList(ann, t).forEach(function (w) { if (!seen[w.date]) { seen[w.date] = 1; if (!first && w.date >= recent) fresh = w; } });
     try { localStorage.setItem('sr:nk:seen', JSON.stringify(seen)); } catch (e) { /* geen opslag */ }
-    if (!fresh) return;
+    var up = prevLv && lv.n > prevLv;
+    if (!fresh && !up) return;
     confetti();
-    setTimeout(function () { toast(nkSticker(fresh.date) + ' Gelukt! ' + fresh.title + ' staat erop. Nieuwe sticker voor je boek. – Célestin'); }, 300);
+    setTimeout(function () {
+      toast(up ? lv.ico + ' Level omhoog! Je bent nu level ' + lv.n + ': ' + lv.name + '.' + (isNikki() ? ' – Célestin' : '')
+        : nkSticker(fresh.date) + ' Gelukt! ' + fresh.title + ' staat erop. Nieuwe sticker voor je boek.' + (isNikki() ? ' – Célestin' : ''));
+    }, 300);
   }
   function confetti() {
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
