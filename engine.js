@@ -278,7 +278,7 @@
     var P = pacesFor(vdot), S = Steps(P);
     var days = spec.days.slice().sort(function (a, b) { return a - b; }), n = days.length;
     var longDay = days.indexOf(spec.longDay) >= 0 ? spec.longDay : days[days.length - 1];
-    var dayF = n <= 3 ? 0.75 : n === 4 ? 0.9 : 1;
+    var dayF = n <= 2 ? 0.6 : n === 3 ? 0.75 : n === 4 ? 0.9 : 1;
     var cap = G.peakCap * dayF;
     var v0 = Math.max(spec.startVol || 0, 8);
 
@@ -289,6 +289,7 @@
       warnings.push('Je doeltijd (' + fmtTime(spec.goalTime) + ') is ruim sneller dan wat je huidige data voorspellen (' + fmtTime(pred) + '). De wedstrijdtempo-trainingen zijn begrensd op 3% sneller dan voorspeld. Zie het doel als ambitieus; het schema stelt tempo\'s bij als je sneller blijkt te worden.');
     }
     if (!fitness.vdot) warnings.push('Er is nog geen recente inspanning gevonden; de tempo\'s zijn een voorzichtige schatting. Upload loopdata of vul een recente wedstrijdtijd in.');
+    if (n <= 2) warnings.push('Met 2 loopdagen is elke loop een kerntraining: één tempo- of intervaltraining en één lange duurloop. Houd ze minstens 2 dagen uit elkaar, en fiets, zwem of wandel gerust op een andere dag voor extra conditie zonder extra belasting.');
     if (W < G.wkMin) warnings.push('Met ' + W + ' weken is dit krap voor een ' + G.label + ' (aanbevolen: minimaal ' + G.wkMin + '). Verwacht een voorzichtige opbouw.');
 
     var taperW = Math.min(G.taper, W), B = W - taperW;

@@ -299,7 +299,7 @@
     var f = S.form, errs = [];
     if (!f.date) errs.push('Kies een wedstrijddatum.');
     else if (f.date <= today()) errs.push('De wedstrijddatum moet in de toekomst liggen.');
-    if (f.days.length < 3 || f.days.length > 6) errs.push('Kies 3 tot 6 trainingsdagen.');
+    if (f.days.length < 2 || f.days.length > 6) errs.push('Kies 2 tot 6 trainingsdagen.');
     var gt = f.goalTime ? parseTime(f.goalTime) : null;
     if (f.goalTime && !gt) errs.push('Doeltijd niet herkend. Gebruik bijvoorbeeld 50:00 of 1:45:00.');
     if (errs.length) { toast(errs[0]); return; }
@@ -731,7 +731,7 @@
       '<label class="f">Doeltijd (optioneel)<input type="text" data-f="goalTime" placeholder="bijv. 50:00 of 1:45:00" value="' + esc(f.goalTime) + '"></label>' +
       '<label class="f">Huidig volume (km per week)<input type="text" inputmode="decimal" data-f="startVol" placeholder="automatisch: ' + (auto ? kmS(auto) : 'onbekend, 10') + '" value="' + esc(f.startVol) + '"></label></div>' +
       '<div class="row" style="margin-top:8px"><span class="muted small">Snel kiezen:</span>' + [8, 12, 16].map(function (n) { return '<button class="btn" style="padding:4px 10px" data-a="weeks" data-n="' + n + '">over ' + n + ' weken</button>'; }).join('') + '</div>' +
-      '<div style="margin-top:14px"><div class="small muted" style="font-weight:600;margin-bottom:6px">Trainingsdagen (3 tot 6)</div><div class="days">' + E.DOW.map(function (d, i) { return '<button data-a="day" data-d="' + i + '" aria-pressed="' + (f.days.indexOf(i) >= 0) + '">' + d + '</button>'; }).join('') + '</div></div>' +
+      '<div style="margin-top:14px"><div class="small muted" style="font-weight:600;margin-bottom:6px">Trainingsdagen (2 tot 6)</div><div class="days">' + E.DOW.map(function (d, i) { return '<button data-a="day" data-d="' + i + '" aria-pressed="' + (f.days.indexOf(i) >= 0) + '">' + d + '</button>'; }).join('') + '</div></div>' +
       '<div style="margin-top:14px"><label class="f" style="max-width:240px">Dag van de lange duurloop<select data-f="longDay">' + f.days.slice().sort(function (a, b) { return a - b; }).map(function (d) { return '<option value="' + d + '"' + (f.longDay === d ? ' selected' : '') + '>' + DOW_LONG[d] + '</option>'; }).join('') + '</select></label></div>' +
       '<div style="margin-top:16px"><button class="btn primary" data-a="makeplan">Schema maken</button></div></div>' +
       '<p class="muted small">Eerlijk vooraf: het schema is gebaseerd op bewezen regels (Daniels-tempozones, maximaal ±7,5% opbouw per week, elke vierde week herstel), geen medisch advies. Als je doel niet haalbaar lijkt binnen die opbouw, zie je dat hierboven als waarschuwing.</p>';
