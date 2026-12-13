@@ -60,7 +60,7 @@
     for (var i = 0; i < str.length; i++) { h1 = Math.imul(h1 ^ str.charCodeAt(i), 16777619) >>> 0; h2 = Math.imul(h2 + str.charCodeAt(i), 2246822519) >>> 0; }
     return h1.toString(32) + h2.toString(32);
   }
-  function eventId(plan, w) { var s = ('sr' + hash(plan.raceDate + '|' + w.id)).replace(/[^a-v0-9]/g, 'a'); return s.length < 5 ? s + 'aaaaa' : s; }
+  function eventId(plan, w) { var s = ('sr' + hash((plan.spec && plan.spec.goal === 'fit' ? 'fit-' + plan.startMon : plan.raceDate) + '|' + w.id)).replace(/[^a-v0-9]/g, 'a'); return s.length < 5 ? s + 'aaaaa' : s; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function nextDay(ymd) { var p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function toEvent(plan, w, opts) {

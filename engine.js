@@ -150,9 +150,11 @@
     '5k': { dist: 5000, label: '5 km', taper: 1, peakCap: 45, minPeak: 22, longCap: 14, longPeak: 11, longFrac: 0.30, wkMin: 6, tempoMax: 25 },
     '10k': { dist: 10000, label: '10 km', taper: 1, peakCap: 55, minPeak: 28, longCap: 18, longPeak: 15, longFrac: 0.30, wkMin: 6, tempoMax: 30 },
     'half': { dist: 21097, label: 'Halve marathon', taper: 2, peakCap: 70, minPeak: 35, longCap: 22, longPeak: 19, longFrac: 0.32, wkMin: 8, tempoMax: 40 },
-    'marathon': { dist: 42195, label: 'Marathon', taper: 3, peakCap: 90, minPeak: 45, longCap: 32, longPeak: 32, longFrac: 0.33, wkMin: 12, tempoMax: 40 }
+    'marathon': { dist: 42195, label: 'Marathon', taper: 3, peakCap: 90, minPeak: 45, longCap: 32, longPeak: 32, longFrac: 0.33, wkMin: 12, tempoMax: 40 },
+    /* geen wedstrijd: doorlopend schema dat zichzelf verlengt; rustig opbouwen naar een vast onderhoudsniveau */
+    'fit': { dist: 10000, label: 'Fit blijven', open: true, taper: 0, peakCap: 30, minPeak: 0, longCap: 12, longPeak: 9, longFrac: 0.33, wkMin: 1, tempoMax: 20 }
   };
-  var TAPER = { '5k': [0.65], '10k': [0.65], 'half': [0.8, 0.55], 'marathon': [0.82, 0.62, 0.4] };
+  var TAPER = { '5k': [0.65], '10k': [0.65], 'half': [0.8, 0.55], 'marathon': [0.82, 0.62, 0.4], 'fit': [] };
   var DOW = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
 
   function stepKm(s, fb) {
@@ -290,7 +292,7 @@
     }
     if (!fitness.vdot) warnings.push('Er is nog geen recente inspanning gevonden; de tempo\'s zijn een voorzichtige schatting. Upload loopdata of vul een recente wedstrijdtijd in.');
     if (n <= 2) warnings.push('Met 2 loopdagen is elke loop een kerntraining: één tempo- of intervaltraining en één lange duurloop. Houd ze minstens 2 dagen uit elkaar, en fiets, zwem of wandel gerust op een andere dag voor extra conditie zonder extra belasting.');
-    if (W < G.wkMin) warnings.push('Met ' + W + ' weken is dit krap voor een ' + G.label + ' (aanbevolen: minimaal ' + G.wkMin + '). Verwacht een voorzichtige opbouw.');
+    if (W < G.wkMin && !G.open) warnings.push('Met ' + W + ' weken is dit krap voor een ' + G.label + ' (aanbevolen: minimaal ' + G.wkMin + '). Verwacht een voorzichtige opbouw.');
 
     var taperW = Math.min(G.taper, W), B = W - taperW;
     var isRec = function (b) { return B >= 5 && (b + 1) % 4 === 0 && b < B - 1; };
@@ -312,7 +314,7 @@
 
     var peakW = B >= 6 ? Math.round(B * 0.2) : (B >= 4 ? 1 : 0), midW = Math.round(B * 0.4), baseW = B - peakW - midW;
     if (baseW < 1 && B > 0) { baseW = 1; midW = Math.max(0, B - peakW - 1); }
-    var phaseOf = function (b) { return b < baseW ? 'base' : b < baseW + midW ? 'build' : 'peak'; };
+    var phaseOf = function (b) { return G.open ? 'base' : b < baseW ? 'base' : b < baseW + midW ? 'build' : 'peak'; };
 
     var LP = G.longPeak * (n <= 3 ? 0.92 : 1);
     var MINK = minKm(spec), startLong = clamp(spec.startLong || v0 * 0.35, Math.max(4, MINK), Math.max(LP, MINK));
@@ -508,6 +510,17 @@
       return Object.assign({}, nw, { workouts: all, plannedKm: Math.round(all.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10 });
     });
     return out;
+  }
+  /* Fit blijven: houd altijd minstens 6 weken vooruit gepland, verleng met 12 weken vanaf vandaag. */
+  function openHorizon(todayStr) { return ymd(addDays(parseYmd(todayStr), 12 * 7)); }
+  function extendOpen(plan, todayStr) {
+    var G = plan && GOALS[plan.spec.goal];
+    if (!G || !G.open || dayDiff(parseYmd(todayStr), parseYmd(plan.raceDate)) > 42) return null;
+    var spec = JSON.parse(JSON.stringify(plan.spec)); spec.raceDate = openHorizon(todayStr);
+    var cur = Math.max(0, Math.min(currentWeekIdx(plan, todayStr), plan.weeks.length - 1));
+    var fresh = buildPlan(spec, { vdot: plan.vdot }, todayStr, { startMon: plan.startMon, curIdx: cur, scale: plan.scale || 1, keepPast: true, log: plan.log });
+    var weeks = plan.weeks.slice(0, cur + 1).concat(fresh.weeks.slice(cur + 1));
+    return Object.assign({}, plan, { spec: spec, raceDate: spec.raceDate, weeks: weeks });
   }
   function cloneSpec(plan) { return JSON.parse(JSON.stringify(plan.spec)); }
   /* Eén training aanpassen. act: 'move' (to = datum in dezelfde week), 'easy', 'short', 'skip', of null = terug naar het origineel.
@@ -817,7 +830,7 @@
   var api = {
     ymd: ymd, parseYmd: parseYmd, addDays: addDays, mondayOf: mondayOf, dayDiff: dayDiff, actYmd: actYmd,
     fmtKm: fmtKm, fmtPace: fmtPace, fmtTime: fmtTime, fmtDur: fmtDur, DOW: DOW,
-    vdotFrom: vdotFrom, predictTime: predictTime, pacesFor: pacesFor, predictions: predictions,
+    extendOpen: extendOpen, openHorizon: openHorizon, vdotFrom: vdotFrom, predictTime: predictTime, pacesFor: pacesFor, predictions: predictions,
     estimateFitness: estimateFitness, estimateMaxHr: estimateMaxHr, loadOf: loadOf, weeklySeries: weeklySeries,
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,

@@ -12,7 +12,7 @@
   var S = {
     tab: 'overzicht', demo: false, stash: null, busy: '', importLog: null, notes: [], confirm: '',
     profile: { name: '', maxHr: null, restHr: null, race: null }, plan: null, acts: [],
-    form: { goal: 'half', date: '2027-03-14', goalTime: '1:49:00', days: [1, 3, 5, 6], longDay: 6, startVol: '' },
+    form: { goal: '10k', date: '', goalTime: '', days: [1, 3, 6], longDay: 6, startVol: '' },
     exportScope: '14'
   };
 
@@ -296,8 +296,9 @@
     return h + '</div>';
   }
   function makePlan() {
-    var f = S.form, errs = [];
-    if (!f.date) errs.push('Kies een wedstrijddatum.');
+    var f = S.form, errs = [], open = E.GOALS[f.goal] && E.GOALS[f.goal].open;
+    if (open) { f.date = E.openHorizon(today()); f.goalTime = ''; }
+    else if (!f.date) errs.push('Kies een wedstrijddatum.');
     else if (f.date <= today()) errs.push('De wedstrijddatum moet in de toekomst liggen.');
     if (f.days.length < 2 || f.days.length > 6) errs.push('Kies 2 tot 6 trainingsdagen.');
     var gt = f.goalTime ? parseTime(f.goalTime) : null;
@@ -698,13 +699,13 @@
   function viewSchema() {
     if (!S.plan) return viewPlanForm();
     var t = today(), plan = E.annotate(S.plan, S.acts, t), cur = E.currentWeekIdx(S.plan, t), P = plan.paces;
-    var daysLeft = E.dayDiff(E.parseYmd(t), E.parseYmd(plan.raceDate));
-    var h = '<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
+    var daysLeft = E.dayDiff(E.parseYmd(t), E.parseYmd(plan.raceDate)), openG = E.GOALS[plan.spec.goal] && E.GOALS[plan.spec.goal].open;
+    var h = openG ? '<div><h1>Fit blijven</h1><p class="sub">Doorlopend schema, ' + plan.spec.days.length + ' keer per week lopen. Het verlengt zichzelf, je hoeft niets te doen.</p></div>' : '<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h1>' + esc(plan.goalLabel) + ' · ' + esc(fmtD(plan.raceDate, { day: 'numeric', month: 'long', year: 'numeric' })) + '</h1>' +
       '<p class="sub">' + (daysLeft >= 0 ? 'Nog <b>' + daysLeft + ' dagen</b>' : 'De wedstrijd is geweest') + ' · voorspeld ' + E.fmtTime(plan.predicted) + (plan.spec.goalTime ? ' · doel ' + E.fmtTime(plan.spec.goalTime) : '') + '</p></div></div>';
     h += notesBox();
     var pr = E.activePeriod(S.plan, t), I = window.LCIcu, synced = I && I.configured() && I.wanted();
     if (pr) h += periodCard();
-    h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)], ['Marathon', E.fmtPace(P.M)], ['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]].map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
+    h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)]].concat(plan.spec.goal === 'fit' ? [] : [['Marathon', E.fmtPace(P.M)]]).concat([['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]]).map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
       (synced ? '<span class="chip" title="Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin">✓ Garmin</span>' : '') + '</div>';
     h += koersCard(plan);
     var past = plan.weeks.filter(function (wk) { return wk.idx < cur; }), rest = plan.weeks.filter(function (wk) { return wk.idx >= cur; });
@@ -725,12 +726,14 @@
   function viewPlanForm() {
     var f = S.form, auto = autoStartVol(), t = today();
     var tmr = E.ymd(E.addDays(E.parseYmd(t), 1));
-    var h = '<h1>Nieuw trainingsschema</h1><p class="sub">Het schema begint bij wat je nu werkelijk loopt en bouwt veilig op naar je wedstrijd.</p><div class="card"><div class="grid g3">' +
+    var openF = E.GOALS[f.goal] && E.GOALS[f.goal].open;
+    if (!f.date && !openF) f.date = E.ymd(E.addDays(E.mondayOf(new Date()), 7 * 11 + 6));
+    var h = '<h1>Nieuw trainingsschema</h1><p class="sub">' + (openF ? 'Geen wedstrijd: een vast, rustig ritme dat zichzelf verlengt. Vooral rustige loopjes, één keer per week wat sneller, en elke vierde week iets lichter.' : 'Het schema begint bij wat je nu werkelijk loopt en bouwt veilig op naar je wedstrijd.') + '</p><div class="card"><div class="grid g3">' +
       '<label class="f">Doel<select data-f="goal">' + Object.keys(E.GOALS).map(function (k) { return '<option value="' + k + '"' + (f.goal === k ? ' selected' : '') + '>' + esc(E.GOALS[k].label) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="f">Datum wedstrijd<input type="date" data-f="date" min="' + tmr + '" value="' + esc(f.date) + '"></label>' +
-      '<label class="f">Doeltijd (optioneel)<input type="text" data-f="goalTime" placeholder="bijv. 50:00 of 1:45:00" value="' + esc(f.goalTime) + '"></label>' +
+      (openF ? '' : '<label class="f">Datum wedstrijd<input type="date" data-f="date" min="' + tmr + '" value="' + esc(f.date) + '"></label>' +
+      '<label class="f">Doeltijd (optioneel)<input type="text" data-f="goalTime" placeholder="bijv. 50:00 of 1:45:00" value="' + esc(f.goalTime) + '"></label>') +
       '<label class="f">Huidig volume (km per week)<input type="text" inputmode="decimal" data-f="startVol" placeholder="automatisch: ' + (auto ? kmS(auto) : 'onbekend, 10') + '" value="' + esc(f.startVol) + '"></label></div>' +
-      '<div class="row" style="margin-top:8px"><span class="muted small">Snel kiezen:</span>' + [8, 12, 16].map(function (n) { return '<button class="btn" style="padding:4px 10px" data-a="weeks" data-n="' + n + '">over ' + n + ' weken</button>'; }).join('') + '</div>' +
+      (openF ? '' : '<div class="row" style="margin-top:8px"><span class="muted small">Snel kiezen:</span>' + [8, 12, 16].map(function (n) { return '<button class="btn" style="padding:4px 10px" data-a="weeks" data-n="' + n + '">over ' + n + ' weken</button>'; }).join('') + '</div>') +
       '<div style="margin-top:14px"><div class="small muted" style="font-weight:600;margin-bottom:6px">Trainingsdagen (2 tot 6)</div><div class="days">' + E.DOW.map(function (d, i) { return '<button data-a="day" data-d="' + i + '" aria-pressed="' + (f.days.indexOf(i) >= 0) + '">' + d + '</button>'; }).join('') + '</div></div>' +
       '<div style="margin-top:14px"><label class="f" style="max-width:240px">Dag van de lange duurloop<select data-f="longDay">' + f.days.slice().sort(function (a, b) { return a - b; }).map(function (d) { return '<option value="' + d + '"' + (f.longDay === d ? ' selected' : '') + '>' + DOW_LONG[d] + '</option>'; }).join('') + '</select></label></div>' +
       '<div style="margin-top:16px"><button class="btn primary" data-a="makeplan">Schema maken</button></div></div>' +
@@ -802,7 +805,7 @@
   /* ---------- extra's: koersboek, belasting, gevoel en schoenen ---------- */
   function feelLog() { if (!S.profile.feel || typeof S.profile.feel !== 'object') S.profile.feel = {}; return S.profile.feel; }
   function koersCard(plan) {
-    var X = window.LCExtra, g = E.GOALS[plan.spec.goal], goal = plan.spec.goalTime || plan.predicted; if (!X || !g || !goal) return '';
+    var X = window.LCExtra, g = E.GOALS[plan.spec.goal], goal = plan.spec.goalTime || plan.predicted; if (!X || !g || !goal || g.open) return '';
     var k = X.koersboek(goal, g.dist);
     return '<details class="more"><summary>Koersboek: tempo per 5 km</summary><div class="card" style="border-top:0;border-radius:0 0 14px 14px"><p class="muted small">Voor ' + esc(plan.goalLabel) + ' in ' + esc(E.fmtTime(goal)) + (plan.spec.goalTime ? ' (je doel)' : ' (je voorspelling)') + '. Gemiddeld ' + esc(X.fmtPace(k.avg)) + '. Begin ± 4 sec/km rustiger, houd het midden op doeltempo en bewaar wat voor het laatste kwart.' + (plan.predicted && plan.spec.goalTime && plan.predicted > plan.spec.goalTime ? ' Je huidige voorspelling is ' + esc(E.fmtTime(plan.predicted)) + ', dus het doel is nog ' + esc(E.fmtDur(plan.predicted - plan.spec.goalTime)) + ' sneller.' : '') + '</p>' +
       '<ul class="steps">' + k.rows.map(function (r) { return '<li><span>' + esc(r.label) + '</span><b>' + esc(X.fmt(r.cum)) + ' <span class="muted" style="font-weight:400">· ' + esc(X.fmtPace(r.pace)) + '</span></b></li>'; }).join('') + '</ul></div></details>';
@@ -1043,6 +1046,7 @@
       S.plan = E.rebuild(S.plan, sp3, today()); persist({ plan: true }); render();
       toast('Kortste loop is nu ' + el.value + ' km. Je schema is vanaf vandaag opnieuw ingedeeld.'); return;
     }
+    if (f === 'goal') { S.form.goal = el.value; render(); return; }
     if (f === 'longDay') { S.form.longDay = +el.value; return; }
     if (p) {
       var v = el.value.trim();
@@ -1069,6 +1073,7 @@
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     // schema's van vóór de minimale afstand van 5 km: toekomstige weken eenmalig opnieuw opbouwen
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
+    if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
     icuImport(false).then(function () { icuSync(false); });
     try {

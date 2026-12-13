@@ -44,7 +44,9 @@
     });
     return blocks.map(function (b) { return b.join('\n'); }).join('\n\n');
   }
-  function externalId(plan, w) { return PREFIX + plan.raceDate + '-' + w.date; }
+  /* bij Fit blijven schuift de einddatum steeds op; dan de startdatum als vaste sleutel gebruiken */
+  function planKey(plan) { return plan.spec && plan.spec.goal === 'fit' ? 'fit-' + plan.startMon : plan.raceDate; }
+  function externalId(plan, w) { return PREFIX + planKey(plan) + '-' + w.date; }
   function toEvent(plan, w) {
     return {
       category: 'WORKOUT', type: 'Run', start_date_local: w.date + 'T00:00:00',
