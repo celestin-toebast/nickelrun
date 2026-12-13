@@ -310,7 +310,8 @@
     var fit = E.estimateFitness(S.acts, S.profile, today());
     var vol = f.startVol !== '' ? parseFloat(String(f.startVol).replace(',', '.')) : autoStartVol();
     var spec = { minKm: (isFinite(vol) && vol >= 20) ? 5 : 3, goal: f.goal, raceDate: f.date, days: f.days.slice().sort(function (a, b) { return a - b; }), longDay: f.days.indexOf(f.longDay) >= 0 ? f.longDay : Math.max.apply(null, f.days), goalTime: gt, startVol: isFinite(vol) ? vol : 0, startLong: autoStartLong() };
-    try { S.plan = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
+    var np; try { np = E.buildPlan(spec, fit, today()); } catch (e) { toast(e.message); return; }
+    nkArchive(); nkBank(); S.plan = np; persist({ profile: true });
     S.notes = []; persist({ plan: true }); S.tab = 'schema'; render(); window.scrollTo(0, 0);
   }
   function adaptNow() {
@@ -458,8 +459,8 @@
     return lv;
   }
   function nkXp(ann, t) {
-    var done = nkDoneList(ann, t).length, km = nkTotalKm(t), st = nkStreak(ann, E.currentWeekIdx(S.plan, t));
-    return Math.round(km * 10) + done * 25 + st * 50;
+    var done = nkAllStickers(ann, t).length, km = nkTotalKm(t), full = nkBank().fullWeeks + (ann ? nkFullWeeks(ann, t) : 0);
+    return Math.round(km * 10) + done * 25 + full * 50;
   }
   var STRAF = [
     'Straf: morgen een rustdag op de bank met je favoriete serie. 🛋️',
@@ -474,8 +475,38 @@
     var out = []; ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.state === 'done' && w.date <= t) out.push(w); }); });
     return out;
   }
+  /* Spaarpot: stickers en volle weken uit eerdere schema's, zodat XP en het stickerboek blijven optellen
+     als je een nieuw schema of een nieuw doel kiest. Staat in je profiel, dus ook in de back-up. */
+  function nkBank() {
+    var b = S.profile.xpBank;
+    if (!b || typeof b !== 'object') {
+      b = S.profile.xpBank = { since: null, stickers: [], fullWeeks: 0 };
+      if (S.plan) b.since = [S.plan.created, S.plan.startMon].filter(Boolean).sort()[0] || null;
+    }
+    if (!b.since && S.plan) b.since = S.plan.created || S.plan.startMon;
+    return b;
+  }
+  function nkFullWeeks(ann, t) {
+    var cur = E.currentWeekIdx(S.plan, t), n = 0;
+    for (var i = 0; i < cur; i++) { var ws = ann.weeks[i].workouts; if (ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; })) n++; }
+    return n;
+  }
+  function nkAllStickers(ann, t) {
+    var b = nkBank(), have = {}, out = [];
+    b.stickers.forEach(function (x) { if (!have[x.d]) { have[x.d] = 1; out.push({ date: x.d, title: x.t }); } });
+    if (ann) nkDoneList(ann, t).forEach(function (w) { if (!have[w.date]) { have[w.date] = 1; out.push(w); } });
+    return out.sort(function (a, c) { return a.date < c.date ? -1 : 1; });
+  }
+  /* vóór een nieuw schema: wat je in het oude schema deed in de spaarpot zetten */
+  function nkArchive() {
+    if (!S.plan) return;
+    var t = today(), ann = E.annotate(S.plan, S.acts, t), b = nkBank(), have = {};
+    b.stickers.forEach(function (x) { have[x.d] = 1; });
+    nkDoneList(ann, t).forEach(function (w) { if (!have[w.date]) b.stickers.push({ d: w.date, t: w.title }); });
+    b.fullWeeks += nkFullWeeks(ann, t);
+  }
   function nkTotalKm(t) {
-    var from = S.plan && S.plan.created || '0000';
+    var from = nkBank().since || (S.plan && S.plan.created) || '0000';
     return S.acts.reduce(function (s, a) { var d = E.actYmd(a); return a.sport === 'run' && d >= from && d <= t ? s + a.dist / 1000 : s; }, 0);
   }
   function nkStreak(ann, cur) {
@@ -511,12 +542,12 @@
         '<p class="small" style="margin:8px 0 0">Te snel te veel is de nummer één oorzaak van blessures. Liever een paar weken saai dan maanden aan de kant.</p>' +
         '<p class="foei-straf">' + esc(STRAF[nkHash(t) % STRAF.length]) + '</p></div>';
     }
-    var done = nkDoneList(ann, t), km = nkTotalKm(t), streak = nkStreak(ann, E.currentWeekIdx(S.plan, t));
+    var done = nkAllStickers(ann, t), km = nkTotalKm(t), streak = nkStreak(ann, E.currentWeekIdx(S.plan, t));
     var MS = nk ? MILESTONES : MILESTONES_ALL, next = MS.filter(function (m) { return m[0] > km; })[0], got = MS.filter(function (m) { return m[0] <= km; }).pop();
     var xp = nkXp(ann, t), lv = nkLevel(xp), nm = (S.profile.name || '').split(' ')[0];
     h += '<div class="card sticker-card"><div class="lvl"><span class="lvl-ico" aria-hidden="true">' + lv.ico + '</span><div class="lvl-txt"><b>Level ' + lv.n + ' · ' + esc(lv.name) + '</b><div class="bar" title="' + xp + ' XP"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></div><span class="small muted">' + xp + ' XP · nog ' + (lv.to - xp) + ' tot level ' + (lv.n + 1) + '</span></div></div>' +
       '<h2 style="margin-top:14px">' + (nm ? esc(nm) + '\'s stickerboek' : 'Stickerboek') + '</h2>' +
-      '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op. XP: 10 per km, 25 per training, 50 per week waarin je alles deed.</p>' +
+      '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op. XP: 10 per km, 25 per training, 50 per week waarin je alles deed. Alles blijft optellen, ook als je een nieuw schema of doel kiest.</p>' +
       (done.length ? '<div class="stickers">' + done.slice(-40).map(function (w) { return '<span title="' + esc(fmtD(w.date, { day: 'numeric', month: 'short' }) + ': ' + w.title) + '">' + nkSticker(w.date) + '</span>'; }).join('') + '</div>' : '<p class="small">Nog leeg. Je eerste sticker komt na je eerste training. 🌟</p>') +
       '<div class="nk-stats"><span><b>' + done.length + '</b> stickers</span><span><b>' + kmS(km) + '</b> km gelopen</span>' + (streak ? '<span>🔥 <b>' + streak + '</b> ' + (streak === 1 ? 'week' : 'weken') + ' alles gedaan</span>' : '') + '</div>' +
       (got ? '<p class="nk-got">' + esc(got[1]) + '</p>' : '') +
@@ -1160,7 +1191,7 @@
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
       case 'newplan': S.confirm = 'newplan'; render(); break;
-      case 'newplan-yes': S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0); break;
+      case 'newplan-yes': nkArchive(); persist({ profile: true }); S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0); break;
       case 'wipe': S.confirm = 'wipe'; render(); break;
       case 'wipe-yes': S.confirm = ''; wipeAll().then(function () { S.importLog = null; render(); toast('Alle gegevens gewist.'); }); break;
       case 'confirm-no': S.confirm = ''; render(); break;
