@@ -1130,9 +1130,10 @@
   }
   function krAvondToday(t) { return (krLog()[t] || []).indexOf('AV') >= 0; }
   function krRoutine(r, kg) {
-    return '<details class="more" style="margin-top:8px"><summary>Bekijk de oefeningen (' + r.ex.length + ')</summary><ol class="kr-list">' +
+    return '<details class="more" data-k="kr-' + esc(r.id) + '" style="margin-top:8px"><summary>Bekijk de oefeningen (' + r.ex.length + ')</summary><ol class="kr-list">' +
       r.ex.map(function (x) {
         return '<li><b>' + esc(x.n) + '</b> <span class="chip">' + esc(x.d) + '</span><div class="muted small" style="margin-top:2px">' + esc(x.how) + '</div>' +
+          (x.t ? '<div class="tmr"' + (x.sides ? ' data-sides="1"' : '') + '><span class="tmr-l small muted">Stopwatch</span>' + x.t.map(function (s) { return '<button class="btn" data-a="tmr" data-s="' + s + '">' + s + ' sec</button>'; }).join('') + '<b class="tmr-v" aria-live="polite"></b><button class="btn tmr-stop" data-a="tmr-stop" hidden>Stop</button></div>' : '') +
           (kg ? '<label class="kg small">Gewicht<input type="text" inputmode="decimal" data-kg="' + esc(x.n) + '" placeholder="bijv. 2 × 12 kg" value="' + esc(krKg()[x.n] || '') + '"></label>' : '') + '</li>';
       }).join('') + '</ol></details>';
   }
@@ -1158,6 +1159,46 @@
     h += '<p class="small" style="margin-top:14px"><b>' + esc(K.AVOID.split(':')[0]) + ':</b>' + esc(K.AVOID.slice(K.AVOID.indexOf(':') + 1)) + '</p><p class="muted small">' + esc(K.NOTE) + '</p>';
     return h;
   }
+  /* stopwatch voor plank-oefeningen: 5 sec om in positie te komen, dan aftellen; trillen en piepje bij het eind */
+  var TMR = null;
+  function tmrBeep(f, ms) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      if (!TMR) return; if (!TMR.ac) TMR.ac = new AC();
+      var ac = TMR.ac, o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(ac.destination); g.gain.value = 0.15;
+      o.start(); o.stop(ac.currentTime + ms / 1000);
+    } catch (e) { /* geen geluid */ }
+  }
+  function tmrStop(msg) {
+    if (!TMR) return;
+    clearInterval(TMR.iv); try { TMR.lock && TMR.lock.release(); } catch (e) { /* */ }
+    var box = TMR.box; box.classList.remove('run');
+    box.querySelector('.tmr-stop').hidden = true;
+    box.querySelector('.tmr-v').textContent = msg || '';
+    var ac = TMR.ac; TMR = null; if (ac) setTimeout(function () { try { ac.close(); } catch (e) { /* */ } }, 800);
+  }
+  function tmrStart(btn) {
+    var box = btn.closest('.tmr'), secs = +btn.getAttribute('data-s'), sides = box.hasAttribute('data-sides');
+    if (TMR) tmrStop();
+    TMR = { box: box, ac: null }; tmrBeep(660, 1);
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { if (TMR) TMR.lock = l; }).catch(function () {}); } catch (e) { /* */ }
+    box.classList.add('run'); box.querySelector('.tmr-stop').hidden = false;
+    var v = box.querySelector('.tmr-v'), prep = 5, left = secs, side = 1;
+    function show() { v.textContent = prep > 0 ? 'In positie… ' + prep : (sides ? (side === 1 ? 'Kant 1: ' : 'Kant 2: ') : '') + left + ' sec'; }
+    show();
+    TMR.iv = setInterval(function () {
+      if (prep > 0) { prep--; if (prep === 0) { tmrBeep(880, 200); try { navigator.vibrate && navigator.vibrate(150); } catch (e) { /* */ } } show(); return; }
+      left--;
+      if (left <= 3 && left > 0) tmrBeep(660, 90);
+      if (left <= 0) {
+        tmrBeep(990, 450); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* */ }
+        if (sides && side === 1) { side = 2; prep = 5; left = secs; v.textContent = 'Wissel van kant…'; return; }
+        tmrStop('Klaar! 💪'); return;
+      }
+      show();
+    }, 1000);
+  }
   function krToggle(id) {
     var log = krLog(), t = today(), cur = log[t] || [], i = cur.indexOf(id);
     if (i >= 0) cur.splice(i, 1); else { if (isGym(id)) cur = cur.filter(function (x) { return !isGym(x); }); cur.push(id); }
@@ -1177,6 +1218,7 @@
   }
   function render() {
     renderChrome();
+    if (TMR) tmrStop();
     /* open/dicht van weken en trainingen bewaren, zodat je na een aanpassing gewoon verder kunt */
     var keep = {}, sameTab = S.lastTab === S.tab;
     if (sameTab) document.querySelectorAll('#view details[data-k]').forEach(function (el) { keep[el.getAttribute('data-k')] = el.open; });
@@ -1255,6 +1297,8 @@
       case 'shoe-add': shoeAdd(); break;
       case 'shoe-use': shoeUse(b.getAttribute('data-i')); break;
       case 'shoe-del': shoeDel(b.getAttribute('data-i')); break;
+      case 'tmr': tmrStart(b); break;
+      case 'tmr-stop': tmrStop('Gestopt'); break;
       case 'kr-toggle': krToggle(b.getAttribute('data-r')); break;
       case 'adapt': S.tab = 'schema'; adaptNow(); render(); window.scrollTo(0, 0); break;
       case 'goto-beheer': S.tab = 'instellingen'; S.confirm = ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); break;

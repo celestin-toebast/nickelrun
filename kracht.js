@@ -12,10 +12,10 @@
     ex: [
       { n: 'Dead bug', d: '2 × 8 per kant', how: 'Op je rug, knieën boven je heupen op 90°, armen recht omhoog. Laat tegelijk één arm en het tegenovergestelde been langzaam zakken, zonder dat je onderrug van de mat komt. Adem uit tijdens het zakken. Zwaarder: benen verder strekken.' },
       { n: 'Bird-dog', d: '2 × 6 per kant, 5 sec vast', how: 'Op handen en knieën, rug vlak. Strek één arm en het tegenovergestelde been tot ze in lijn met je rug zijn en houd 5 seconden vast. Je heupen blijven recht, niet kantelen of hol trekken.' },
-      { n: 'Zijplank', d: '2 × 20–40 sec per kant', how: 'Elleboog onder je schouder. Begin met gebogen knieën, later met gestrekte benen. Til je heup tot je lichaam één lijn is. Niet inzakken, niet draaien.' },
+      { n: 'Zijplank', d: '2 × 20–40 sec per kant', t: [20, 30, 40], sides: true, how: 'Elleboog onder je schouder. Begin met gebogen knieën, later met gestrekte benen. Til je heup tot je lichaam één lijn is. Niet inzakken, niet draaien.' },
       { n: 'Bilbrug', d: '2 × 12, 2 sec bovenaan', how: 'Op je rug, voeten op heupbreedte. Duw door je hielen en til je bekken tot schouder, heup en knie één lijn zijn. Knijp je billen aan, trek je rug niet hol. Zwaarder: op één been, 2 × 8 per kant.' },
       { n: 'Clamshell', d: '2 × 12 per kant', how: 'Op je zij, knieën gebogen, voeten tegen elkaar. Open de bovenste knie als een schelp zonder dat je bekken meedraait. Met een elastiekje om je knieën is het zwaarder.' },
-      { n: 'Plank', d: '2 × 20–40 sec', how: 'Ellebogen onder je schouders, lichaam recht van hoofd tot hiel. Span buik en billen aan. Stop zodra je onderrug gaat zakken.' }
+      { n: 'Plank', d: '2 × 20–40 sec', t: [20, 30, 40], how: 'Ellebogen onder je schouders, lichaam recht van hoofd tot hiel. Span buik en billen aan. Stop zodra je onderrug gaat zakken.' }
     ]
   };
 
