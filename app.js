@@ -791,9 +791,7 @@
     h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + kmS(cur.km) + (curWk ? '<small> / ' + kmS(curWk.plannedKm || 0) + ' km</small>' : '<small> km</small>') + '</b></div><div class="tile"><span>Runs</span><b>' + cur.runs + '</b></div><div class="tile"><span>Gemiddeld</span><b>' + kmS(avg4) + '<small> km</small></b></div></div>';
     h += notesBox();
     h += loadCard(weekly, curWk, t);
-    var kt = S.plan && krToday(t);
-    if (kt) h += '<div class="notice"><b class="k">Sportschool</b>Vandaag staat ' + esc(window.LCKracht.GYM.filter(function (q) { return q.id === kt.id; })[0].title) + ' gepland. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-    if (new Date().getHours() >= 19 && !krAvondToday(t)) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
+    if (new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
@@ -1140,9 +1138,9 @@
   }
   function viewKracht() {
     var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [];
-    var nAv = krWeekCount(t, function (id) { return id === 'AV'; }), nGym = krWeekCount(t, isGym);
-    var h = '<h1>Kracht</h1><p class="sub">Twee aparte onderdelen: een korte avondroutine voor core en stabiliteit, en twee trainingen in de sportschool. Ze ondersteunen je hardlopen.</p>';
-    h += '<div class="tiles"><div class="tile"><span>Avond, deze week</span><b>' + nAv + '<small> / 7</small></b></div><div class="tile"><span>Sportschool, deze week</span><b>' + nGym + '<small> / 2</small></b></div></div>';
+    var nAv = krWeekCount(t, function (id) { return id === 'AV'; });
+    var h = '<h1>Kracht</h1><p class="sub">Een korte avondroutine voor core en stabiliteit, 3 à 4 keer per week. Daaronder staan sportschooltrainingen, puur ter info.</p>';
+    h += '<div class="tiles"><div class="tile"><span>Avondroutine, deze week</span><b>' + nAv + '<small> / 4</small></b></div></div>';
 
     // 1. avondroutine
     var av = K.AVOND, avDone = todayDone.indexOf('AV') >= 0;
@@ -1150,26 +1148,14 @@
       krRoutine(av, false) +
       '<div class="row" style="margin-top:12px"><button class="btn' + (avDone ? '' : ' primary') + '" data-a="kr-toggle" data-r="AV">' + (avDone ? '✓ Vanavond gedaan (tik om ongedaan te maken)' : 'Vanavond gedaan') + '</button></div></div>';
 
-    // 2. sportschool
-    h += '<h2 style="margin:22px 0 4px">🏋️ Sportschool</h2><p class="muted small" style="margin:0 0 8px">2× per week. Nooit op een zware loopdag en niet de dag ervoor; 1 en 2 wisselen af.</p>';
-    h += '<div class="card"><h3 style="margin:0 0 4px">Jouw planning</h3>';
-    krWeeks(t).forEach(function (wk, k) {
-      h += '<h3 style="margin:12px 0 4px;font-size:14px">' + (k === 0 ? 'Deze week' : 'Volgende week') + '</h3>';
-      if (!wk.items.length) { h += '<p class="muted small">Geen geschikte dag meer deze week.</p>'; return; }
-      h += '<ul class="steps">' + wk.items.map(function (x) {
-        var r = K.GYM.filter(function (q) { return q.id === x.id; })[0];
-        return '<li><span>' + esc(fmtD(x.date, { weekday: 'long', day: 'numeric', month: 'short' })) + '</span><b style="white-space:normal;text-align:right">' + (x.done ? '✓ ' : '') + esc(r.title) + '<small class="muted" style="display:block;font-weight:400">' + (x.run ? 'naast je ' + esc(x.run.title.toLowerCase()) + ', liefst een paar uur erna' : 'geen loop die dag') + '</small></b></li>';
-      }).join('') + '</ul>';
-    });
-    h += '</div>';
-    h += '<p class="muted small" style="margin:12px 0 0">' + esc(K.WARMUP) + '</p>';
-    h += '<div class="grid" style="margin-top:10px">';
+    // 2. sportschool: alleen ter info, niet gepland en niet bijgehouden
+    h += '<details class="card kr-gym" style="margin-top:22px"><summary><b>🏋️ Sportschool (ter info)</b><span class="muted small" style="display:block;font-weight:400">Niet verplicht. Ga je naar de sportschool, dan zijn dit goede trainingen: nooit op een zware loopdag of de dag ervoor.</span></summary>';
+    h += '<p class="muted small" style="margin:12px 0 0">' + esc(K.WARMUP) + '</p><div class="grid" style="margin-top:10px">';
     K.GYM.forEach(function (r) {
-      var done = todayDone.indexOf(r.id) >= 0;
-      h += '<div class="card"><div class="tag">' + esc(r.title) + ' · ± ' + r.min + ' min</div><p class="muted small">' + esc(r.lead) + '</p>' + krRoutine(r, true) +
-        '<div class="row" style="margin-top:12px"><button class="btn" data-a="kr-toggle" data-r="' + esc(r.id) + '">' + (done ? '✓ Vandaag gedaan (tik om ongedaan te maken)' : 'Vandaag gedaan') + '</button></div></div>';
+      h += '<div class="card"><div class="tag">' + esc(r.title) + ' · ± ' + r.min + ' min</div><p class="muted small">' + esc(r.lead) + '</p>' + krRoutine(r, true) + '</div>';
     });
-    h += '</div><p class="small" style="margin-top:14px"><b>' + esc(K.AVOID.split(':')[0]) + ':</b>' + esc(K.AVOID.slice(K.AVOID.indexOf(':') + 1)) + '</p><p class="muted small">' + esc(K.NOTE) + '</p>';
+    h += '</div></details>';
+    h += '<p class="small" style="margin-top:14px"><b>' + esc(K.AVOID.split(':')[0]) + ':</b>' + esc(K.AVOID.slice(K.AVOID.indexOf(':') + 1)) + '</p><p class="muted small">' + esc(K.NOTE) + '</p>';
     return h;
   }
   function krToggle(id) {

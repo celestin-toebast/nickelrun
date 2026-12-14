@@ -1,6 +1,6 @@
 /* NickelRun — kracht. Twee gescheiden onderdelen:
    1. Avondroutine: core en stabiliteit voor het slapen, op een mat naast je bed, zonder spullen. Rustig, niet zwaar.
-   2. Sportschool: twee trainingen (1 en 2) voor benen, heupen, bilspieren en rug, 2× per week, gepland rond je loopjes.
+   2. Sportschool: twee voorbeeldtrainingen (1 en 2), puur ter info, niet gepland en niet bijgehouden.
    Ruggenvriendelijk: neutrale rug, geen sit-ups, geen draaien met gewicht. Pijnregel: tijdens een oefening hooguit 3 op 10,
    en de volgende ochtend weer op je normale niveau. Geen eigen data in dit bestand. */
 (function (root) {
@@ -8,7 +8,7 @@
 
   var AVOND = {
     id: 'AV', title: 'Avondroutine', min: 10,
-    lead: 'Core en stabiliteit voor het slapen, op een mat naast je bed. Rustig tempo, rustig ademen: je moet er niet wakker van worden. Elke avond, of minstens 5 avonden per week.',
+    lead: 'Core en stabiliteit voor het slapen, op een mat naast je bed. Rustig tempo, rustig ademen: je moet er niet wakker van worden. 4 avonden per week is het doel, 3 is genoeg. Vaker mag, maar levert weinig extra op.',
     ex: [
       { n: 'Dead bug', d: '2 × 8 per kant', how: 'Op je rug, knieën boven je heupen op 90°, armen recht omhoog. Laat tegelijk één arm en het tegenovergestelde been langzaam zakken, zonder dat je onderrug van de mat komt. Adem uit tijdens het zakken. Zwaarder: benen verder strekken.' },
       { n: 'Bird-dog', d: '2 × 6 per kant, 5 sec vast', how: 'Op handen en knieën, rug vlak. Strek één arm en het tegenovergestelde been tot ze in lijn met je rug zijn en houd 5 seconden vast. Je heupen blijven recht, niet kantelen of hol trekken.' },
