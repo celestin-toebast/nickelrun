@@ -1,32 +1,53 @@
-/* NickelRun — kracht: core, rug en heupen. Vaste oefeningen, geen eigen data in dit bestand. */
+/* NickelRun — kracht. Twee gescheiden onderdelen:
+   1. Avondroutine: core en stabiliteit voor het slapen, op een mat naast je bed, zonder spullen. Rustig, niet zwaar.
+   2. Sportschool: twee trainingen (1 en 2) voor benen, heupen, bilspieren en rug, 2× per week, gepland rond je loopjes.
+   Ruggenvriendelijk: neutrale rug, geen sit-ups, geen draaien met gewicht. Pijnregel: tijdens een oefening hooguit 3 op 10,
+   en de volgende ochtend weer op je normale niveau. Geen eigen data in dit bestand. */
 (function (root) {
   'use strict';
-  // Rustige, ruggenvriendelijke oefeningen: neutrale rug, geen zware buiging, geen rotatie onder belasting.
-  var ROUTINES = [
+
+  var AVOND = {
+    id: 'AV', title: 'Avondroutine', min: 10,
+    lead: 'Core en stabiliteit voor het slapen, op een mat naast je bed. Rustig tempo, rustig ademen: je moet er niet wakker van worden. Elke avond, of minstens 5 avonden per week.',
+    ex: [
+      { n: 'Dead bug', d: '2 × 8 per kant', how: 'Op je rug, knieën boven je heupen op 90°, armen recht omhoog. Laat tegelijk één arm en het tegenovergestelde been langzaam zakken, zonder dat je onderrug van de mat komt. Adem uit tijdens het zakken. Zwaarder: benen verder strekken.' },
+      { n: 'Bird-dog', d: '2 × 6 per kant, 5 sec vast', how: 'Op handen en knieën, rug vlak. Strek één arm en het tegenovergestelde been tot ze in lijn met je rug zijn en houd 5 seconden vast. Je heupen blijven recht, niet kantelen of hol trekken.' },
+      { n: 'Zijplank', d: '2 × 20–40 sec per kant', how: 'Elleboog onder je schouder. Begin met gebogen knieën, later met gestrekte benen. Til je heup tot je lichaam één lijn is. Niet inzakken, niet draaien.' },
+      { n: 'Bilbrug', d: '2 × 12, 2 sec bovenaan', how: 'Op je rug, voeten op heupbreedte. Duw door je hielen en til je bekken tot schouder, heup en knie één lijn zijn. Knijp je billen aan, trek je rug niet hol. Zwaarder: op één been, 2 × 8 per kant.' },
+      { n: 'Clamshell', d: '2 × 12 per kant', how: 'Op je zij, knieën gebogen, voeten tegen elkaar. Open de bovenste knie als een schelp zonder dat je bekken meedraait. Met een elastiekje om je knieën is het zwaarder.' },
+      { n: 'Plank', d: '2 × 20–40 sec', how: 'Ellebogen onder je schouders, lichaam recht van hoofd tot hiel. Span buik en billen aan. Stop zodra je onderrug gaat zakken.' }
+    ]
+  };
+
+  var WARMUP = 'Warming-up (5 min): kat-koe × 10, open book × 8 per kant, 90/90-heupwissels × 8, heupbuigerstretch 2 × 30 sec per kant.';
+
+  var GYM = [
     {
-      id: 'A', title: 'Core en rug', min: 12, lead: 'Stabiliteit voor romp en onderrug. Twee rondes, rustig en gecontroleerd.',
+      id: 'G1', title: 'Sportschool 1', min: 45,
+      lead: 'Benen, heupen en leren tillen vanuit je heupen. Eindig elke set met nog 2 herhalingen in de tank. Lukt alles netjes, doe de volgende keer iets meer gewicht.',
       ex: [
-        { n: 'Dead bug', d: '2 × 8 per kant', how: 'Op je rug, knieën boven de heupen op 90°, armen recht omhoog. Laat tegelijk één arm en het tegenovergestelde been langzaam zakken zonder dat je onderrug van de mat komt. Terug en wissel. Adem uit tijdens het zakken.' },
-        { n: 'Bird-dog', d: '2 × 8 per kant, 3 sec vast', how: 'Op handen en knieën, rug vlak. Strek één arm en het tegenovergestelde been tot ze in lijn met je rug zijn. Heupen blijven recht, niet kantelen of hol trekken.' },
-        { n: 'Zijplank', d: '2 × 20–30 sec per kant', how: 'Elleboog onder je schouder, knieën gebogen (makkelijker) of benen gestrekt. Til je heup tot je lichaam één lijn is. Niet inzakken, niet draaien.' },
-        { n: 'Bilbrug', d: '2 × 12, 2 sec bovenaan', how: 'Op je rug, voeten op heupbreedte. Duw door je hielen, til je bekken tot schouder, heup en knie in één lijn zijn. Knijp je billen, trek je rug niet hol.' },
-        { n: 'Plank', d: '2 × 20–40 sec', how: 'Ellebogen onder je schouders, lichaam recht van hoofd tot hiel. Span je buik en billen aan. Stop zodra je onderrug gaat zakken.' }
+        { n: 'Goblet squat naar een bankje', d: '3 × 8', how: 'Dumbbell of kettlebell voor je borst, zak gecontroleerd tot je zacht het bankje raakt en kom weer omhoog. Knieën in de richting van je tenen, rug lang.' },
+        { n: 'Roemeense deadlift (dumbbells)', d: '3 × 8', how: 'Knieën licht gebogen, duw je billen naar achteren en laat de dumbbells langs je benen zakken tot je de achterkant van je benen voelt. Je rug blijft lang, niet bol. Begin licht of met een stok; laat de techniek liefst één keer door een fysio checken.' },
+        { n: 'Split squat', d: '3 × 8 per been', how: 'Eén voet voor, één achter. Zak recht naar beneden tot je achterste knie net boven de grond is. Je romp blijft rechtop.' },
+        { n: 'Kuitheffen op één been', d: '3 × 12 per been', how: 'Op de rand van een trede, zak langzaam onder het niveau van de trede en kom helemaal op je tenen. Goed tegen scheenbeenklachten.' },
+        { n: 'Suitcase carry', d: '3 × 30 m per kant', how: 'Zware dumbbell of kettlebell in één hand, rechtop lopen zonder naar die kant te hangen. Wissel van hand.' }
       ]
     },
     {
-      id: 'B', title: 'Heupen en mobiliteit', min: 12, lead: 'Soepele, sterke heupen. Dit mag ook op een dag na een rustige loop.',
+      id: 'G2', title: 'Sportschool 2', min: 45,
+      lead: 'Bilspieren, rugstrekkers en weerstand tegen draaien. Eindig elke set met nog 2 herhalingen in de tank.',
       ex: [
-        { n: 'Heupbuigerstretch (half geknield)', d: '2 × 30–45 sec per kant', how: 'Eén knie op de grond (zacht ondergelegd), andere voet voor je. Span de billen van het geknielde been aan en schuif je heup licht naar voren. Rug rechtop, niet hol. Je voelt rek aan de voorkant van de heup.' },
-        { n: 'Zijliggende beenlift', d: '2 × 12 per kant', how: 'Op je zij, onderste been gebogen. Til het bovenste been recht omhoog en iets naar achteren, tot net boven heuphoogte. Bekken blijft stil, niet naar achteren rollen.' },
-        { n: 'Clamshell', d: '2 × 12 per kant', how: 'Op je zij, knieën gebogen, voeten op elkaar. Open de bovenste knie als een schelp zonder dat je bekken meedraait. Met een elastiek om je knieën is het zwaarder.' },
-        { n: 'Fire hydrant', d: '2 × 10 per kant', how: 'Op handen en knieën. Til één knie zijwaarts omhoog, bekken stil, rug vlak. Rustig terug.' },
-        { n: 'Kat-koe', d: '8–10 rustige herhalingen', how: 'Op handen en knieën. Rond je rug zachtjes, daarna zakt je buik zacht naar de grond. Alleen in het bereik dat prettig voelt.' },
-        { n: 'Kindhouding', d: '30–45 sec', how: 'Zit op je hielen, strek je armen voor je uit en laat je borst richting de grond zakken. Adem rustig door je rug heen.' }
+        { n: 'Hip thrust', d: '3 × 10', how: 'Schouders tegen een bank, stang of dumbbell op je heupen. Duw je heupen omhoog tot je lichaam van schouder tot knie recht is, knijp je billen 1 sec aan. Trek je rug niet hol.' },
+        { n: 'Step-up op een bank', d: '3 × 8 per been', how: 'Kniehoogte. Duw je af met het been op de bank, niet met het been op de grond. Gecontroleerd terug.' },
+        { n: 'Rugstrekken op 45°-bank', d: '3 × 10', how: 'Heupen op het kussen. Laat je romp rustig zakken en kom omhoog tot je lichaam recht is, niet verder (niet overstrekken). Rug lang, beweging vanuit je heupen.' },
+        { n: 'Pallof press', d: '3 × 10 per kant', how: 'Kabel of elastiek op borsthoogte, zijwaarts ervan staan. Duw je handen recht voor je uit en weer terug zonder dat je romp meedraait.' },
+        { n: 'Beenpers (beperkt bereik)', d: '3 × 10', how: 'Ga niet dieper dan het punt waarop je bekken van de rugleuning kantelt. Daar buigt je onderrug onder zware belasting.' }
       ]
     }
   ];
 
-  var NOTE = 'Pijn die uitstraalt, tintelingen, of klachten die erger worden: sla die oefening over en laat het door je fysio beoordelen. Dit zijn algemene oefeningen, geen vervanging van je eigen fysio-programma.';
+  var AVOID = 'Voorlopig vermijden: sit-ups en crunches met gewicht, Russian twists of draaien met gewicht, zwaar en snel buigen onder belasting (good mornings, Jefferson curls), en achteroverbuigen tot het uiterste.';
+  var NOTE = 'Pijnregel: tijdens een oefening hooguit 3 op 10, en de volgende ochtend weer op je normale niveau. Anders de volgende keer lichter. Pijn die uitstraalt, tintelingen of klachten die erger worden: sla die oefening over en laat het door je fysio beoordelen.';
 
-  root.LCKracht = { ROUTINES: ROUTINES, NOTE: NOTE };
+  root.LCKracht = { AVOND: AVOND, GYM: GYM, WARMUP: WARMUP, AVOID: AVOID, NOTE: NOTE, ROUTINES: [AVOND].concat(GYM) };
 })(typeof window !== 'undefined' ? window : this);

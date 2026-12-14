@@ -792,7 +792,8 @@
     h += notesBox();
     h += loadCard(weekly, curWk, t);
     var kt = S.plan && krToday(t);
-    if (kt) h += '<div class="notice"><b class="k">Kracht</b>Vandaag staat Routine ' + esc(kt.id) + ' gepland. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
+    if (kt) h += '<div class="notice"><b class="k">Sportschool</b>Vandaag staat ' + esc(window.LCKracht.GYM.filter(function (q) { return q.id === kt.id; })[0].title) + ' gepland. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
+    if (new Date().getHours() >= 19 && !krAvondToday(t)) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
     var ap = S.plan && E.activePeriod(S.plan, t);
     if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk of stop in Schema</button>.</div>';
 
@@ -1082,39 +1083,43 @@
     if (!skip && fd.p === 2) toast('Duidelijke pijn genoteerd. Houd de volgende loops rustig.');
   }
 
-  /* ---------- kracht: core, rug en heupen ---------- */
+  /* ---------- kracht: avondroutine (thuis) en sportschool, gescheiden ---------- */
   var HARD = { long: 1, tempo: 1, intervals: 1, fartlek: 1, race: 1 };
   function krLog() { if (!S.profile.strength || typeof S.profile.strength !== 'object') S.profile.strength = {}; return S.profile.strength; }
-  function krWeekCount(t) {
+  function krKg() { if (!S.profile.gymKg || typeof S.profile.gymKg !== 'object') S.profile.gymKg = {}; return S.profile.gymKg; }
+  function krWeekCount(t, pred) {
     var mon = E.mondayOf(E.parseYmd(t)), log = krLog(), n = 0;
-    for (var i = 0; i < 7; i++) { var d = E.ymd(E.addDays(mon, i)); n += (log[d] || []).length; }
+    for (var i = 0; i < 7; i++) { var d = E.ymd(E.addDays(mon, i)); n += (log[d] || []).filter(pred).length; }
     return n;
   }
+  function isGym(id) { return id === 'G1' || id === 'G2'; }
   function krTypes() { var m = {}; if (S.plan) S.plan.weeks.forEach(function (w) { w.workouts.forEach(function (x) { m[x.date] = x; }); }); return m; }
-  // Plan 2–3 sessies in een week: niet op een zware dag, niet de dag ervoor, zo gespreid mogelijk. Routines wisselen af.
+  /* Sportschool 2× per week: niet op een zware loopdag en niet de dag ervoor, zo ver mogelijk uit elkaar. 1 en 2 wisselen af. */
   function krSchedule(mon, t) {
-    var by = krTypes(), days = [], i;
+    var by = krTypes(), days = [], i, log = krLog();
     for (i = 0; i < 7; i++) days.push(E.ymd(E.addDays(mon, i)));
     function hard(d) { return !!(by[d] && HARD[by[d].type]); }
-    var cand = days.filter(function (d, k) { return d >= t && !hard(d) && !hard(days[k + 1] || E.ymd(E.addDays(mon, 7))); });
-    if (cand.length < 2) cand = days.filter(function (d) { return d >= t && !hard(d); });
-    var pick = [];
-    if (cand.length) {
-      pick.push(cand[0]);
-      while (pick.length < 3 && pick.length < cand.length) {
-        var best = null, bd = -1;
-        cand.forEach(function (c) {
-          if (pick.indexOf(c) >= 0) return;
-          var dist = Math.min.apply(null, pick.map(function (p) { return Math.abs(Math.round((E.parseYmd(c) - E.parseYmd(p)) / 864e5)); }));
-          if (dist > bd) { bd = dist; best = c; }
-        });
-        if (!best || bd < 2) break;
-        pick.push(best);
-      }
+    var done = days.filter(function (d) { return (log[d] || []).some(isGym); });
+    var cand = days.filter(function (d, k) { return d >= t && done.indexOf(d) < 0 && !hard(d) && !hard(days[k + 1] || E.ymd(E.addDays(mon, 7))); });
+    if (cand.length < 2 - done.length) cand = days.filter(function (d) { return d >= t && done.indexOf(d) < 0 && !hard(d); });
+    var pick = done.slice();
+    while (pick.length < 2 && cand.length) {
+      var best = null, bd = -1;
+      cand.forEach(function (c) {
+        if (pick.indexOf(c) >= 0) return;
+        var dist = pick.length ? Math.min.apply(null, pick.map(function (p) { return Math.abs(Math.round((E.parseYmd(c) - E.parseYmd(p)) / 864e5)); })) : 99 - cand.indexOf(c);
+        if (dist > bd) { bd = dist; best = c; }
+      });
+      if (!best || (pick.length && bd < 2)) break;
+      pick.push(best);
     }
     pick.sort();
-    var wkNo = Math.round((mon - E.mondayOf(new Date(2026, 0, 5))) / (7 * 864e5)), ids = wkNo % 2 ? ['B', 'A', 'B'] : ['A', 'B', 'A'];
-    return pick.map(function (d, k) { var w = by[d]; return { date: d, id: ids[k], run: w && w.type !== 'race' ? w : null }; });
+    var wkNo = Math.round((mon - E.mondayOf(new Date(2026, 0, 5))) / (7 * 864e5)), ids = wkNo % 2 ? ['G2', 'G1'] : ['G1', 'G2'];
+    var used = pick.map(function (d) { return (log[d] || []).filter(isGym)[0]; }).filter(Boolean), free = ids.filter(function (x) { return used.indexOf(x) < 0; }).concat(ids);
+    return pick.map(function (d) {
+      var w = by[d], did = (log[d] || []).filter(isGym)[0];
+      return { date: d, id: did || free.shift(), done: !!did, run: w && w.type !== 'race' ? w : null };
+    });
   }
   function krWeeks(t) {
     var mon = E.mondayOf(E.parseYmd(t)), out = [];
@@ -1122,37 +1127,54 @@
     return out;
   }
   function krToday(t) {
-    var wk = krWeeks(t)[0], it = wk.items.filter(function (x) { return x.date === t; })[0], log = krLog();
-    return it && (log[t] || []).indexOf(it.id) < 0 ? it : null;
+    var it = krWeeks(t)[0].items.filter(function (x) { return x.date === t; })[0];
+    return it && !it.done ? it : null;
+  }
+  function krAvondToday(t) { return (krLog()[t] || []).indexOf('AV') >= 0; }
+  function krRoutine(r, kg) {
+    return '<details class="more" style="margin-top:8px"><summary>Bekijk de oefeningen (' + r.ex.length + ')</summary><ol class="kr-list">' +
+      r.ex.map(function (x) {
+        return '<li><b>' + esc(x.n) + '</b> <span class="chip">' + esc(x.d) + '</span><div class="muted small" style="margin-top:2px">' + esc(x.how) + '</div>' +
+          (kg ? '<label class="kg small">Gewicht<input type="text" inputmode="decimal" data-kg="' + esc(x.n) + '" placeholder="bijv. 2 × 12 kg" value="' + esc(krKg()[x.n] || '') + '"></label>' : '') + '</li>';
+      }).join('') + '</ol></details>';
   }
   function viewKracht() {
-    var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [], n = krWeekCount(t);
-    var h = '<h1>Kracht</h1><p class="sub">Core, rug en heupen. Twee korte routines van ongeveer 12 minuten, 2 tot 3 keer per week. Ze zijn bedoeld om je hardlopen te ondersteunen, niet te vervangen.</p>';
-    h += '<div class="tiles"><div class="tile"><span>Deze week</span><b>' + n + '<small> / 3 sessies</small></b></div><div class="tile"><span>Vandaag</span><b>' + (todayDone.length ? '✓' : '–') + '</b></div></div>';
-    h += '<div class="card" style="margin-top:14px"><h2>Jouw planning</h2><p class="muted small">Afgestemd op je looptrainingen: nooit op een zware dag en niet de dag ervoor. De routines wisselen af.</p>';
+    var K = window.LCKracht, t = today(), log = krLog(), todayDone = log[t] || [];
+    var nAv = krWeekCount(t, function (id) { return id === 'AV'; }), nGym = krWeekCount(t, isGym);
+    var h = '<h1>Kracht</h1><p class="sub">Twee aparte onderdelen: een korte avondroutine voor core en stabiliteit, en twee trainingen in de sportschool. Ze ondersteunen je hardlopen.</p>';
+    h += '<div class="tiles"><div class="tile"><span>Avond, deze week</span><b>' + nAv + '<small> / 7</small></b></div><div class="tile"><span>Sportschool, deze week</span><b>' + nGym + '<small> / 2</small></b></div></div>';
+
+    // 1. avondroutine
+    var av = K.AVOND, avDone = todayDone.indexOf('AV') >= 0;
+    h += '<div class="card kr-avond" style="margin-top:14px"><div class="tag">🌙 Voor het slapen · ± ' + av.min + ' min · thuis</div><h2>' + esc(av.title) + '</h2><p class="muted small">' + esc(av.lead) + '</p>' +
+      krRoutine(av, false) +
+      '<div class="row" style="margin-top:12px"><button class="btn' + (avDone ? '' : ' primary') + '" data-a="kr-toggle" data-r="AV">' + (avDone ? '✓ Vanavond gedaan (tik om ongedaan te maken)' : 'Vanavond gedaan') + '</button></div></div>';
+
+    // 2. sportschool
+    h += '<h2 style="margin:22px 0 4px">🏋️ Sportschool</h2><p class="muted small" style="margin:0 0 8px">2× per week. Nooit op een zware loopdag en niet de dag ervoor; 1 en 2 wisselen af.</p>';
+    h += '<div class="card"><h3 style="margin:0 0 4px">Jouw planning</h3>';
     krWeeks(t).forEach(function (wk, k) {
-      h += '<h3 style="margin:12px 0 4px">' + (k === 0 ? 'Deze week' : 'Volgende week') + '</h3>';
+      h += '<h3 style="margin:12px 0 4px;font-size:14px">' + (k === 0 ? 'Deze week' : 'Volgende week') + '</h3>';
       if (!wk.items.length) { h += '<p class="muted small">Geen geschikte dag meer deze week.</p>'; return; }
       h += '<ul class="steps">' + wk.items.map(function (x) {
-        var r = window.LCKracht.ROUTINES.filter(function (q) { return q.id === x.id; })[0], dn = (log[x.date] || []).indexOf(x.id) >= 0;
-        return '<li><span>' + esc(fmtD(x.date, { weekday: 'long', day: 'numeric', month: 'short' })) + '</span><b style="white-space:normal;text-align:right">' + (dn ? '✓ ' : '') + 'Routine ' + esc(x.id) + ' · ' + esc(r.title) + '<small class="muted" style="display:block;font-weight:400">' + (x.run ? 'naast je ' + esc(x.run.title.toLowerCase()) : 'rustdag') + '</small></b></li>';
+        var r = K.GYM.filter(function (q) { return q.id === x.id; })[0];
+        return '<li><span>' + esc(fmtD(x.date, { weekday: 'long', day: 'numeric', month: 'short' })) + '</span><b style="white-space:normal;text-align:right">' + (x.done ? '✓ ' : '') + esc(r.title) + '<small class="muted" style="display:block;font-weight:400">' + (x.run ? 'naast je ' + esc(x.run.title.toLowerCase()) + ', liefst een paar uur erna' : 'geen loop die dag') + '</small></b></li>';
       }).join('') + '</ul>';
     });
     h += '</div>';
-    h += '<div class="grid" style="margin-top:14px">';
-    K.ROUTINES.forEach(function (r) {
+    h += '<p class="muted small" style="margin:12px 0 0">' + esc(K.WARMUP) + '</p>';
+    h += '<div class="grid" style="margin-top:10px">';
+    K.GYM.forEach(function (r) {
       var done = todayDone.indexOf(r.id) >= 0;
-      h += '<div class="card"><div class="tag">Routine ' + esc(r.id) + ' · ± ' + r.min + ' min</div><h2>' + esc(r.title) + '</h2><p class="muted small">' + esc(r.lead) + '</p>' +
-        '<details class="more" style="margin-top:8px"><summary>Bekijk de oefeningen (' + r.ex.length + ')</summary><ol class="kr-list">' +
-        r.ex.map(function (x) { return '<li><b>' + esc(x.n) + '</b> <span class="chip">' + esc(x.d) + '</span><div class="muted small" style="margin-top:2px">' + esc(x.how) + '</div></li>'; }).join('') + '</ol></details>' +
+      h += '<div class="card"><div class="tag">' + esc(r.title) + ' · ± ' + r.min + ' min</div><p class="muted small">' + esc(r.lead) + '</p>' + krRoutine(r, true) +
         '<div class="row" style="margin-top:12px"><button class="btn" data-a="kr-toggle" data-r="' + esc(r.id) + '">' + (done ? '✓ Vandaag gedaan (tik om ongedaan te maken)' : 'Vandaag gedaan') + '</button></div></div>';
     });
-    h += '</div><p class="muted small" style="margin-top:14px">' + esc(K.NOTE) + '</p>';
+    h += '</div><p class="small" style="margin-top:14px"><b>' + esc(K.AVOID.split(':')[0]) + ':</b>' + esc(K.AVOID.slice(K.AVOID.indexOf(':') + 1)) + '</p><p class="muted small">' + esc(K.NOTE) + '</p>';
     return h;
   }
   function krToggle(id) {
     var log = krLog(), t = today(), cur = log[t] || [], i = cur.indexOf(id);
-    if (i >= 0) cur.splice(i, 1); else cur.push(id);
+    if (i >= 0) cur.splice(i, 1); else { if (isGym(id)) cur = cur.filter(function (x) { return !isGym(x); }); cur.push(id); }
     if (cur.length) log[t] = cur; else delete log[t];
     persist({ profile: true }); render();
   }
@@ -1275,6 +1297,7 @@
       S.plan = E.rebuild(S.plan, sp3, today()); persist({ plan: true }); render();
       toast('Kortste loop is nu ' + el.value + ' km. Je schema is vanaf vandaag opnieuw ingedeeld.'); return;
     }
+    if (el.hasAttribute('data-kg')) { var kgn = el.getAttribute('data-kg'), kgv = String(el.value || '').trim().slice(0, 40); if (kgv) krKg()[kgn] = kgv; else delete krKg()[kgn]; persist({ profile: true }); return; }
     if (f === 'goal') { S.form.goal = el.value; render(); return; }
     if (el.getAttribute('data-sd') === 'long' && S.sdForm) { S.sdForm.longDay = +el.value; render(); return; }
     if (f === 'longDay') { S.form.longDay = +el.value; return; }
