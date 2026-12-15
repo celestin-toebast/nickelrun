@@ -46,10 +46,12 @@
     }
     return (lo + hi) / 2;
   }
+  /* Rustig = 62–74% van je VO2max (Daniels' E-zone loopt van 59 tot 74%). De snelle grens lag eerst op 72%;
+     voor beginners voelde rustig dan als wandelen. */
   function pacesFor(vdot) {
-    if (CORE) return CORE.paces(vdot);
+    if (CORE) { var Pc = CORE.paces(vdot); Pc.easyFast = paceAtFraction(vdot, 0.74); return Pc; }
     return {
-      easySlow: paceAtFraction(vdot, 0.62), easyFast: paceAtFraction(vdot, 0.72),
+      easySlow: paceAtFraction(vdot, 0.62), easyFast: paceAtFraction(vdot, 0.74),
       T: paceAtFraction(vdot, 0.88), I: paceAtFraction(vdot, 0.975),
       M: predictTime(vdot, 42195) / 42.195, HM: predictTime(vdot, 21097) / 21.097,
       p10k: predictTime(vdot, 10000) / 10, p5k: predictTime(vdot, 5000) / 5
@@ -63,6 +65,16 @@
 
   function isRun(a) { return a.sport === 'run'; }
 
+  /* Een gewone training is geen wedstrijd. Als wedstrijd gerekend schat je conditie veel te laag
+     (rustig tempo wordt dan wandelen). Met hartslag: inspanning = % hartslagreserve. Zonder: ongeveer 80%. */
+  function trainingVdot(a, acts, profile) {
+    var race = vdotFrom(a.dist, a.dur), v = a.dist / (a.dur / 60), vo2 = -4.60 + 0.182258 * v + 0.000104 * v * v, frac = 0.80;
+    if (a.avgHr > 0) {
+      var mx = estimateMaxHr(acts, profile), rest = (profile && profile.restHr) || 60, hrr = (a.avgHr - rest) / Math.max(40, mx - rest);
+      if (hrr > 0.45 && hrr < 1.05) frac = clamp(hrr, 0.68, 0.97);
+    }
+    return clamp(vo2 / frac, race, race * 1.3);
+  }
   // Beste recente inspanning -> VDOT. Alleen hardloopactiviteiten in het venster.
   function estimateFitness(acts, profile, todayStr, windowDays) {
     windowDays = windowDays || 56;
@@ -76,7 +88,7 @@
         if (D >= 3000 && T > 0) { efforts.push({ dist: D, time: T, date: actYmd(a), vdot: vdotFrom(D, T), kind: 'training' }); hadBest = true; }
       });
       if (!hadBest && a.dist >= 3000 && a.dist <= 45000 && a.dur >= 720) {
-        efforts.push({ dist: a.dist, time: a.dur, date: actYmd(a), vdot: vdotFrom(a.dist, a.dur), kind: 'training' });
+        efforts.push({ dist: a.dist, time: a.dur, date: actYmd(a), vdot: trainingVdot(a, acts, profile), kind: 'training' });
       }
     });
     if (profile && profile.race && profile.race.dist && profile.race.time && profile.race.date) {

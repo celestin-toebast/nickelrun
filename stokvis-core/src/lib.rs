@@ -89,7 +89,7 @@ pub extern "C" fn crc16(len: u32) -> u32 {
 pub extern "C" fn paces(vdot: f64) {
     let out = buf_ptr() as *mut f64;
     let v = [
-        pace_at_fraction(vdot, 0.62), pace_at_fraction(vdot, 0.72),
+        pace_at_fraction(vdot, 0.62), pace_at_fraction(vdot, 0.74),
         pace_at_fraction(vdot, 0.88), pace_at_fraction(vdot, 0.975),
         predict_time(vdot, 42195.0) / 42.195, predict_time(vdot, 21097.0) / 21.097,
         predict_time(vdot, 10000.0) / 10.0, predict_time(vdot, 5000.0) / 5.0,
