@@ -1194,6 +1194,16 @@
 
 
   function cloudIn() { return !!(window.NRCloud && window.NRCloud.state.sess); }
+  /* inlogscherm: zonder account zie je alleen dit scherm */
+  function needLogin() { var C = window.SR_CONFIG || {}, N = window.NRCloud; return !!(C.requireLogin && N && N.state.on && !N.state.sess); }
+  function loginWall() {
+    var s = window.NRCloud.state, C = window.SR_CONFIG || {};
+    var h = '<div class="card" style="max-width:420px;margin:48px auto 0;text-align:center"><h2 style="margin-bottom:6px">NickelRun</h2><p class="muted small" style="margin:0 0 16px">Deze app is privé. Log in om verder te gaan.</p>';
+    if (C.googleLogin) h += '<button class="btn primary" data-a="cl-google" style="width:100%;margin-bottom:12px">Inloggen met Google</button>';
+    h += '<label class="f" style="text-align:left">Of met je e-mailadres<input type="email" inputmode="email" autocomplete="email" data-cl="email" placeholder="jij@voorbeeld.nl"></label><div class="row" style="margin-top:8px;justify-content:center"><button class="btn" data-a="cl-mail"' + (s.busy ? ' disabled' : '') + '>Stuur me een inloglink</button></div>';
+    if (s.msg) h += '<p class="small" style="margin:12px 0 0">' + esc(s.msg) + '</p>';
+    return h + '</div>';
+  }
   /* ---------- account (Supabase) ---------- */
   function accountCard() {
     var N = window.NRCloud; if (!N || !N.state.on) return '';
@@ -1455,6 +1465,7 @@
     more: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>'
   };
   function renderChrome() {
+    if (needLogin()) return;
     var br = document.querySelector('.brand'), hat = br && br.querySelector('.xmas-hat'), em = xmasOn() ? '🎄' : winterOn() ? '❄️' : '';
     if (hat && hat.textContent !== em) { hat.remove(); hat = null; }
     if (br && em && !hat) br.insertAdjacentHTML('beforeend', '<span class="xmas-hat" aria-hidden="true">' + em + '</span>');
@@ -1465,6 +1476,7 @@
     $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
   }
   function render() {
+    if (needLogin()) { $('#tabs').innerHTML = ''; $('#banner').innerHTML = ''; $('#mode').textContent = ''; $('#view').innerHTML = loginWall(); return; }
     renderChrome();
     if (TMR) tmrStop();
     /* open/dicht van weken en trainingen bewaren, zodat je na een aanpassing gewoon verder kunt */
@@ -1685,7 +1697,7 @@
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
-    if (window.NRCloud) window.NRCloud.onChange(function () { if (S.tab === 'instellingen') render(); else renderChrome(); });
+    if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') render(); else renderChrome(); });
     setTimeout(nkCelebrate, 600);
     icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {
