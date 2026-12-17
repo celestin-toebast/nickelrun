@@ -951,7 +951,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += weekGoalCard(ann, t);
+      h += partnerInbox() + weekGoalCard(ann, t) + partnerCard();
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -1207,6 +1207,7 @@
     h += icuCard();
     h += calCard();
     h += accountCard();
+    h += partnerSettings();
     h += moveCard();
     return h;
   }
@@ -1238,6 +1239,48 @@
     }
     if (s.msg) h += '<p class="small" style="margin:10px 0 0">' + esc(s.msg) + '</p>';
     return h + '</div>';
+  }
+
+  /* ---------- partner: berichten en samen-scherm ---------- */
+  function ptOn() { var P = window.NRPartner; return !!(P && P.state.ok && cloudIn()); }
+  function partnerInbox() {
+    if (!ptOn()) return '';
+    var un = window.NRPartner.state.msgs.filter(function (m) { return !m.read_at; }).slice(0, 2);
+    return un.map(function (m) {
+      var who = (m.from_email || '').split('@')[0];
+      return '<div class="card pt-msg"><div class="tag">💌 Bericht van ' + esc(who) + '</div><p style="margin:6px 0 10px;font-size:17px">' + esc(m.body) + '</p><button class="btn primary" data-a="pt-read" data-id="' + esc(m.id) + '">Dankjewel ❤️</button></div>';
+    }).join('');
+  }
+  function partnerShareData(ann, t) {
+    var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk) return null;
+    var n = wk.workouts.length, d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, xp = nkXp(ann, t), lv = nkLevel(xp);
+    return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)) };
+  }
+  function partnerCard() {
+    var P = window.NRPartner; if (!ptOn() || !P.state.partner) return '';
+    var p = P.state.partner, d = p.data || {}, nm = (p.name || 'Je partner').split(' ')[0], dots = '';
+    for (var i = 0; i < (d.n || 0); i++) dots += '<span class="dot' + (i < (d.d || 0) ? ' on' : '') + '">✓</span>';
+    var ago = p.updated_at ? Math.round((Date.now() - new Date(p.updated_at).getTime()) / 3600000) : null;
+    return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Samen: ' + esc(nm) + '</h2>' + (d.streak ? '<span class="chip">🔥 ' + d.streak + (d.streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
+      '<div class="dots">' + dots + '</div><p class="small" style="margin:6px 0 0"><b>' + (d.d || 0) + ' van ' + (d.n || 0) + ' trainingen</b> · ' + (d.km || 0).toString().replace('.', ',') + ' km deze week</p>' +
+      '<p class="small muted" style="margin:4px 0 0">' + esc(d.ico || '') + ' Level ' + esc(d.lvl || 1) + ' · ' + esc(d.lvn || '') + ' · ' + esc(d.total || 0) + ' km in totaal' + (ago !== null && ago >= 24 ? ' · bijgewerkt ' + Math.floor(ago / 24) + ' d geleden' : '') + '</p></div>';
+  }
+  function partnerSettings() {
+    var P = window.NRPartner; if (!ptOn()) return '';
+    var em = S.profile.partnerEmail || '', st = P.state;
+    var h = '<div class="card" style="margin-top:14px"><h2>Samen met je partner</h2><p class="muted small" style="margin:0 0 10px">Vul het e-mailadres in waarmee je partner inlogt. Jullie zien dan elkaars weekoverzicht (trainingen, kilometers, streak, level) en kunnen elkaar berichten sturen. Dat werkt pas als jullie allebei het adres van de ander hebben ingevuld. Meer wordt niet gedeeld.</p>' +
+      '<label class="f">E-mailadres van je partner<input type="email" inputmode="email" data-pt="email" placeholder="partner@voorbeeld.nl" value="' + esc(em) + '"></label><div class="row" style="margin-top:8px"><button class="btn" data-a="pt-save">Opslaan</button></div>';
+    if (em) h += '<label class="f" style="margin-top:14px">Bericht aan je partner<textarea data-pt="msg" rows="3" maxlength="400" placeholder="Je kan het, ik geloof in je! 💪" style="font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px"></textarea></label><div class="row" style="margin-top:8px"><button class="btn primary" data-a="pt-send"' + (st.busy ? ' disabled' : '') + '>Verstuur bericht</button></div>';
+    if (st.msg) h += '<p class="small" style="margin:10px 0 0">' + esc(st.msg) + '</p>';
+    var sent = st.sent.slice(0, 3);
+    if (sent.length) h += '<p class="small muted" style="margin:12px 0 4px">Laatst verstuurd</p>' + sent.map(function (m) { return '<p class="small" style="margin:2px 0">• ' + esc(m.body) + (m.read_at ? ' <span class="muted">✓ gelezen</span>' : '') + '</p>'; }).join('');
+    return h + '</div>';
+  }
+  var ptTimer = null;
+  function partnerSync() {
+    var P = window.NRPartner; if (!ptOn() || !S.plan || S.demo || !S.profile.partnerEmail) return;
+    clearTimeout(ptTimer);
+    ptTimer = setTimeout(function () { try { var t = today(), ann = E.annotate(S.plan, S.acts, t), d = partnerShareData(ann, t); if (d) P.share(S.profile.name || '', S.profile.partnerEmail, d); } catch (e) { /* later */ } }, 4000);
   }
 
   /* ---------- gegevens meenemen (back-up en terugzetten, bijvoorbeeld bij een nieuw webadres) ---------- */
@@ -1512,6 +1555,7 @@
     document.querySelectorAll('.chart').forEach(C.attachTip);
     var drop = $('#drop'); if (drop) wireDrop(drop);
     window.scrollTo(0, y);
+    partnerSync();
   }
   function wireDrop(drop) {
     var input = $('#file');
@@ -1605,6 +1649,9 @@
     var a = b.getAttribute('data-a');
     switch (a) {
       case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; render(); window.scrollTo(0, 0); break;
+      case 'pt-read': window.NRPartner.markRead(+b.getAttribute('data-id')); break;
+      case 'pt-save': { var pe = (document.querySelector('[data-pt=email]') || {}).value || ''; pe = pe.trim().toLowerCase(); if (pe && !/^\S+@\S+\.\S+$/.test(pe)) { toast('Dat is geen geldig e-mailadres.'); break; } S.profile.partnerEmail = pe; persist({ profile: true }); partnerSync(); toast(pe ? 'Opgeslagen.' : 'Partner losgekoppeld.'); render(); break; }
+      case 'pt-send': { var tx = document.querySelector('[data-pt=msg]'); window.NRPartner.send(S.profile.partnerEmail, tx && tx.value).then(function (ok) { if (ok) { var t2 = document.querySelector('[data-pt=msg]'); if (t2) t2.value = ''; } }); break; }
       case 'cl-google': window.NRCloud.google(); break;
       case 'cl-mail': window.NRCloud.mail((document.querySelector('[data-cl=email]') || {}).value); break;
       case 'cl-sync': window.NRCloud.sync(); break;
@@ -1714,12 +1761,13 @@
     await Store.init();
     await loadData();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
+    if (window.NRPartner) window.NRPartner.onChange(function () { if (!S.tab || S.tab === 'overzicht') render(); else if (S.tab === 'instellingen' && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) render(); });
+    if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') render(); else renderChrome(); });
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     // schema's van vóór de minimale afstand van 5 km: toekomstige weken eenmalig opnieuw opbouwen
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
-    if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') render(); else renderChrome(); });
     setTimeout(nkCelebrate, 600);
     icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {

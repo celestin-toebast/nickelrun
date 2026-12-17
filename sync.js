@@ -73,7 +73,7 @@
     st.busy = false; emit();
   }
   var NR = {
-    state: st, onChange: function (f) { listeners.push(f); },
+    state: st, onChange: function (f) { listeners.push(f); }, req: function (path, opt) { return api(path, opt, true); }, jwtEmail: function () { try { return (JSON.parse(atob(st.sess.access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || '').toLowerCase(); } catch (e) { return ''; } },
     google: function () { location.href = URL_ + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent(location.origin + location.pathname); },
     mail: async function (email) {
       email = String(email || '').trim(); if (!/^\S+@\S+\.\S+$/.test(email)) { st.msg = 'Vul een geldig e-mailadres in.'; emit(); return; }
