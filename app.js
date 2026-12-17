@@ -1176,7 +1176,7 @@
       '<label class="f">Tijd<input type="text" data-r="time" placeholder="bijv. 24:30" value="' + (race.time ? esc(E.fmtTime(race.time)) : '') + '"></label>' +
       '<label class="f">Datum<input type="date" data-r="date" max="' + today() + '" value="' + esc(race.date || '') + '"></label></div></div>';
     h += manageCard();
-    h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : Store.kind === 'cloud' ? 'in je eigen account (alleen jij ziet het)' : 'alleen in deze browser. Open de app ingelogd in Claude om op te slaan in je account.') + '</p><div class="row">' +
+    h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : (Store.kind === 'cloud' || cloudIn()) ? 'in je eigen account (alleen jij ziet het), met een kopie op dit toestel' : 'alleen in deze browser. Log in bij Account om ze ook in je account te bewaren.') + '</p><div class="row">' +
       '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
       (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
     if (winterSeason()) {
@@ -1193,6 +1193,7 @@
   }
 
 
+  function cloudIn() { return !!(window.NRCloud && window.NRCloud.state.sess); }
   /* ---------- account (Supabase) ---------- */
   function accountCard() {
     var N = window.NRCloud; if (!N || !N.state.on) return '';
@@ -1460,7 +1461,7 @@
     if (S.tab === 'data') S.tab = 'voortgang';
     var tabs = [['overzicht', 'Vandaag', NAV_ICO.home], ['schema', 'Kalender', NAV_ICO.cal], ['voortgang', 'Voortgang', NAV_ICO.chart], ['kracht', 'Kracht', NAV_ICO.kr], ['instellingen', 'Meer', NAV_ICO.more]];
     $('#tabs').innerHTML = tabs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + t[2] + '</svg><span>' + t[1] + '</span></button>'; }).join('');
-    $('#mode').textContent = S.demo ? 'Demo' : Store.kind === 'cloud' ? 'Opslag: je account' : 'Opslag: deze browser';
+    $('#mode').textContent = S.demo ? 'Demo' : (Store.kind === 'cloud' || cloudIn()) ? 'Opslag: je account' : 'Opslag: deze browser';
     $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
   }
   function render() {
@@ -1684,7 +1685,7 @@
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
-    if (window.NRCloud) window.NRCloud.onChange(function () { if (S.tab === 'instellingen') render(); });
+    if (window.NRCloud) window.NRCloud.onChange(function () { if (S.tab === 'instellingen') render(); else renderChrome(); });
     setTimeout(nkCelebrate, 600);
     icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {
