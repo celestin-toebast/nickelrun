@@ -764,13 +764,14 @@
     if (days) h += '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar (staat daar al een training, dan wisselen ze om):</div><div class="days">' + days + '</div>';
     return h + '</div>';
   }
-  function editWo(orig, act, to) {
+  function editWo(orig, act, to, quiet) {
     if (!S.plan) return;
     try { S.plan = E.editWorkout(S.plan, orig, act || null, to || null, today()); } catch (e) { toast(e.message); return; }
-    var d = to || orig; S.keepOpen = { from: 'wo-' + orig, to: 'wo-' + d };
+    var d = to || orig; if (!quiet) S.keepOpen = { from: 'wo-' + orig, to: 'wo-' + d };
     S.plan.weeks.forEach(function (wk) { if (d >= wk.start && d <= E.ymd(E.addDays(E.parseYmd(wk.start), 6))) S.openWk = wk.idx; });
     persist({ plan: true }); render();
-    if (act === 'move') { var mv = document.querySelector('#view details[data-k="wo-' + d + '"]'); if (mv) mv.scrollIntoView({ block: 'center' }); }
+    if (quiet) { document.querySelectorAll('#view details.tl[data-k="wo-' + d + '"],#view details.tl[data-k="wo-' + orig + '"]').forEach(function (x) { x.open = false; }); }
+    else if (act === 'move') { var mv = document.querySelector('#view details[data-k="wo-' + d + '"]'); if (mv) mv.scrollIntoView({ block: 'center' }); }
     toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen.' }[act] || 'Training staat weer zoals in het schema.');
   }
 
@@ -1463,7 +1464,7 @@
       d.g.remove(); d.tile.classList.remove('dragging'); document.body.classList.remove('dragmode');
       document.querySelectorAll('.drop-ok,.drop-hover').forEach(function (x) { x.classList.remove('drop-ok', 'drop-hover'); });
       window.__noClick = Date.now();
-      if (drop && d.hover) editWo(d.tile.getAttribute('data-o'), 'move', d.hover.getAttribute('data-d'));
+      if (drop && d.hover) editWo(d.tile.getAttribute('data-o'), 'move', d.hover.getAttribute('data-d'), true);
       else if (drop) toast('Sleep naar een dag in dezelfde week, vanaf vandaag.');
     }
     document.addEventListener('pointerdown', function (e) {
