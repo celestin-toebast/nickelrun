@@ -557,6 +557,24 @@
     if (cw && cw.plannedKm > 0 && cw.actualKm > cw.plannedKm * 1.1 + 1) reasons.push('Deze week zit je al op ' + kmS(cw.actualKm) + ' km, het plan is ' + kmS(cw.plannedKm) + ' km.');
     return reasons;
   }
+  function weekGoalCard(ann, t) {
+    var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk || !wk.workouts.length) return '';
+    var n = wk.workouts.length, d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, left = n - d;
+    var streak = nkStreak(ann, cur) + (left === 0 ? 1 : 0), pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0;
+    var dots = wk.workouts.map(function (w, i) { return '<span class="dot' + (i < d ? ' on' : '') + '">✓</span>'; }).join('');
+    var msg = left === 0 ? 'Week compleet! 🎉' + (streak > 1 ? ' Dat is ' + streak + ' weken op rij.' : '') : left === 1 ? 'Nog één training en je week is vol.' : 'Nog ' + left + ' trainingen te gaan deze week.';
+    return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Deze week</h2>' + (streak ? '<span class="chip">🔥 ' + streak + (streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
+      '<div class="dots" aria-label="' + d + ' van ' + n + ' trainingen gedaan">' + dots + '</div><p class="small" style="margin:6px 0 8px"><b>' + msg + '</b></p>' +
+      '<div class="bar" role="img" aria-label="' + pct + '% van het weekvolume"><i style="width:' + pct + '%"></i></div><span class="small muted">' + kmS(ak) + ' van ' + kmS(pk) + ' km</span></div>';
+  }
+  function nkBadges(ann, t) {
+    var cnt = nkAllStickers(ann, t).length, km = nkTotalKm(t), cur = E.currentWeekIdx(S.plan, t), st = nkStreak(ann, cur), full = nkBank().fullWeeks + nkFullWeeks(ann, t), best = 0;
+    S.acts.forEach(function (a) { if (a.sport === 'run' && a.dist / 1000 > best) best = a.dist / 1000; });
+    var L = [['👟', 'Eerste training', cnt >= 1], ['🖐️', '5 trainingen', cnt >= 5], ['🔟', '10 trainingen', cnt >= 10], ['🎯', '25 trainingen', cnt >= 25], ['💯', '50 trainingen', cnt >= 50],
+      ['🔥', '2 weken op rij', st >= 2], ['🌋', '4 weken op rij', st >= 4], ['☄️', '8 weken op rij', st >= 8],
+      ['🛣️', '10 km in één keer', best >= 10], ['🚀', '15 km in één keer', best >= 15], ['🏔️', 'Halve marathon', best >= 21.1], ['🌍', '100 km totaal', km >= 100]];
+    return '<h3 style="margin-top:14px">Badges</h3><div class="badges">' + L.map(function (b) { return '<div class="badge ' + (b[2] ? 'on' : 'off') + '"><i aria-hidden="true">' + b[0] + '</i>' + esc(b[1]) + '</div>'; }).join('') + '</div>';
+  }
   function nkCards(ann, t, part) {
     if (!ann) return '';
     var nk = isNikki(), h = '', foei = nk && part !== 'book' ? nkFoei(ann, t) : [];
@@ -575,7 +593,7 @@
       (done.length ? '<div class="stickers">' + done.slice(-40).map(function (w) { return '<span title="' + esc(fmtD(w.date, { day: 'numeric', month: 'short' }) + ': ' + w.title) + '">' + nkSticker(w.date) + '</span>'; }).join('') + '</div>' : '<p class="small">Nog leeg. Je eerste sticker komt na je eerste training. 🌟</p>') +
       '<div class="nk-stats"><span><b>' + done.length + '</b> stickers</span><span><b>' + kmS(km) + '</b> km gelopen</span>' + (streak ? '<span>🔥 <b>' + streak + '</b> ' + (streak === 1 ? 'week' : 'weken') + ' alles gedaan</span>' : '') + '</div>' +
       (got ? '<p class="nk-got">' + esc(got[1]) + '</p>' : '') +
-      (next ? '<div class="nk-next small">Volgende mijlpaal: ' + next[0] + ' km<div class="bar"><i style="width:' + Math.min(100, Math.round(km / next[0] * 100)) + '%"></i></div></div>' : '') + '</div>';
+      (next ? '<div class="nk-next small">Volgende mijlpaal: ' + next[0] + ' km<div class="bar"><i style="width:' + Math.min(100, Math.round(km / next[0] * 100)) + '%"></i></div></div>' : '') + nkBadges(ann, t) + '</div>';
     return h;
   }
   /* confetti bij een nieuw voltooide training (één keer per training) */
@@ -933,6 +951,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
+      h += weekGoalCard(ann, t);
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -1176,7 +1195,7 @@
       '<label class="f">Tijd<input type="text" data-r="time" placeholder="bijv. 24:30" value="' + (race.time ? esc(E.fmtTime(race.time)) : '') + '"></label>' +
       '<label class="f">Datum<input type="date" data-r="date" max="' + today() + '" value="' + esc(race.date || '') + '"></label></div></div>';
     h += manageCard();
-    h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. Opslag: ' + (S.demo ? 'demo, niets wordt bewaard' : (Store.kind === 'cloud' || cloudIn()) ? 'in je eigen account (alleen jij ziet het), met een kopie op dit toestel' : 'alleen in deze browser. Log in bij Account om ze ook in je account te bewaren.') + '</p><div class="row">' +
+    h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. ' + (S.demo ? 'Demo: niets wordt bewaard.' : cloudIn() ? 'Je gegevens staan veilig in je account (alleen jij ziet ze), met een kopie op dit toestel.' : 'Log in bij Account om je gegevens ook in je account te bewaren.') + '</p><div class="row">' +
       '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
       (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
     if (winterSeason()) {
@@ -1472,11 +1491,14 @@
     if (S.tab === 'data') S.tab = 'voortgang';
     var tabs = [['overzicht', 'Vandaag', NAV_ICO.home], ['schema', 'Kalender', NAV_ICO.cal], ['voortgang', 'Voortgang', NAV_ICO.chart], ['kracht', 'Kracht', NAV_ICO.kr], ['instellingen', 'Meer', NAV_ICO.more]];
     $('#tabs').innerHTML = tabs.map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '"' + (S.tab === t[0] ? ' aria-current="page"' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true">' + t[2] + '</svg><span>' + t[1] + '</span></button>'; }).join('');
-    $('#mode').textContent = S.demo ? 'Demo' : (Store.kind === 'cloud' || cloudIn()) ? 'Opslag: je account' : 'Opslag: deze browser';
+    var av = $('#mode'), em = cloudIn() && window.NRCloud.state.sess.email;
+    av.className = 'avatar' + (cloudIn() ? ' in' : '');
+    av.innerHTML = em ? esc(em.charAt(0).toUpperCase()) : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
+    av.title = em ? 'Ingelogd als ' + em : 'Account en instellingen';
     $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
   }
   function render() {
-    if (needLogin()) { $('#tabs').innerHTML = ''; $('#banner').innerHTML = ''; $('#mode').textContent = ''; $('#view').innerHTML = loginWall(); return; }
+    if (needLogin()) { $('#tabs').innerHTML = ''; $('#banner').innerHTML = ''; $('#mode').innerHTML = ''; $('#view').innerHTML = loginWall(); return; }
     renderChrome();
     if (TMR) tmrStop();
     /* open/dicht van weken en trainingen bewaren, zodat je na een aanpassing gewoon verder kunt */
