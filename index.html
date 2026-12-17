@@ -295,6 +295,15 @@ nav.tabs button:not([aria-current=page]){color:var(--text-2)}
 .tl{flex:1 1 140px}
 }
 @media (min-width:701px){.tl{flex:1 1 240px;max-width:calc(50% - 4px)}.tl[open]{max-width:100%}}
+
+/* slepen */
+details.tl.drag>summary{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.tl.ghost{position:fixed;z-index:50;pointer-events:none;box-shadow:0 12px 30px -6px rgba(0,0,0,.45);transform:scale(1.04) rotate(-1.5deg);opacity:.95;margin:0;background:var(--surface)}
+.tl.dragging{opacity:.35}
+body.dragmode{-webkit-user-select:none;user-select:none;cursor:grabbing}
+.cd.drop-ok{background:color-mix(in srgb,var(--ok) 7%,transparent)}
+.cd.drop-ok .cdt .rest{font-size:0}.cd.drop-ok .cdt .rest::after{content:"Hierheen";color:var(--ok);font-size:15px;font-weight:700}
+.cd.drop-hover{background:color-mix(in srgb,var(--ok) 20%,transparent);box-shadow:inset 0 0 0 2px var(--ok)}
 </style>
 </head>
 <body>

@@ -883,7 +883,8 @@
   }
   function woTile(w) {
     var st = w.state || 'upcoming', badge = w.period ? E.PERIOD[w.period].label : w.edited ? 'aangepast' : '';
-    return '<details class="tl t-' + esc(w.type) + '" data-k="wo-' + esc(w.date) + '"' + (st === 'today' && !w.actual ? ' open' : '') + '><summary><span class="tb"></span><span class="tt"><b>' + esc(w.title) + '</b><small>' + kmS(w.km) + ' km' + (badge ? ' · ' + esc(badge) : '') + '</small></span>' + stIco(w) + '</summary><div class="tbody">' + woBody(w) + '</div></details>';
+    var canDrag = w.type !== 'race' && (st === 'today' || st === 'upcoming');
+    return '<details class="tl t-' + esc(w.type) + (canDrag ? ' drag' : '') + '" data-k="wo-' + esc(w.date) + '"' + (canDrag ? ' data-o="' + esc(w.orig || w.date) + '" data-date="' + esc(w.date) + '"' : '') + (st === 'today' && !w.actual ? ' open' : '') + '><summary><span class="tb"></span><span class="tt"><b>' + esc(w.title) + '</b><small>' + kmS(w.km) + ' km' + (badge ? ' · ' + esc(badge) : '') + '</small></span>' + stIco(w) + '</summary><div class="tbody">' + woBody(w) + '</div></details>';
   }
   function actName(a) { return a.name || 'Hardlopen'; }
   function actTile(a) {
@@ -956,7 +957,7 @@
     for (var i = 0; i < 7; i++) {
       var dd = E.addDays(start, i), d = E.ymd(dd), wos = wk.workouts.filter(function (w) { return w.date === d; }), acts = byD[d] || [];
       var tiles = wos.map(woTile).join('') + acts.map(actTile).join('');
-      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles || '<span class="rest">Rustdag</span>') + '</div></div>';
+      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles || '<span class="rest">Rustdag</span>') + '</div></div>';
     }
     var r = weekDaysRow(S.plan, wk, cur);
     if (r) h += '<details class="wkedit" data-k="wkedit-' + wk.idx + '"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>';
@@ -974,7 +975,7 @@
     if (pr) h += periodCard();
     h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)]].concat(plan.spec.goal === 'fit' ? [] : [['Marathon', E.fmtPace(P.M)]]).concat([['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]]).map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
       (synced ? '<span class="chip" title="Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin">⌚ Garmin</span>' : '') + '</div>';
-    h += '<div class="legend tlegend"><span><i class="t-easy"></i>Rustig</span><span><i class="t-long"></i>Lange duurloop</span><span><i class="t-tempo"></i>Tempo/fartlek</span><span><i class="t-intervals"></i>Intervallen</span><span><i class="t-act"></i>Gelopen</span></div>';
+    h += '<div class="legend tlegend"><span><i class="t-easy"></i>Rustig</span><span><i class="t-long"></i>Lange duurloop</span><span><i class="t-tempo"></i>Tempo/fartlek</span><span><i class="t-intervals"></i>Intervallen</span><span><i class="t-act"></i>Gelopen</span></div><p class="muted small" style="margin:-6px 0 10px">Tip: houd een training even vast en sleep hem naar een andere dag in dezelfde week.</p>';
     h += koersCard(plan);
     var byD = runsByDay();
     var past = plan.weeks.filter(function (wk) { return wk.idx < cur; }), rest = plan.weeks.filter(function (wk) { return wk.idx >= cur; });
@@ -1423,6 +1424,71 @@
     if (S.stash) { S.profile = S.stash.profile; S.plan = S.stash.plan; S.acts = S.stash.acts; S.importLog = S.stash.importLog; }
     S.demo = false; S.stash = null; S.notes = []; S.tab = 'overzicht'; render();
   }
+
+
+  /* ---------- trainingen slepen in de kalender (vasthouden en slepen, werkt met vinger en muis) ---------- */
+  (function () {
+    var D = null, HOLD = 380;
+    function targets(tile) {
+      var cd = tile.closest('.cd'), sec = tile.closest('.cw'), t = today(), from = tile.getAttribute('data-date');
+      if (!cd || !sec) return [];
+      return Array.prototype.filter.call(sec.querySelectorAll('.cd[data-d]'), function (r) { var d = r.getAttribute('data-d'); return d >= t && d !== from; });
+    }
+    function start(e) {
+      var tile = D.tile, r = tile.getBoundingClientRect(), g = tile.cloneNode(true);
+      g.removeAttribute('open'); g.classList.add('ghost'); g.style.width = r.width + 'px'; g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+      document.body.appendChild(g);
+      D.g = g; D.dx = D.x0 - r.left; D.dy = D.y0 - r.top; D.on = true; D.ok = targets(tile);
+      tile.classList.add('dragging'); document.body.classList.add('dragmode');
+      D.ok.forEach(function (x) { x.classList.add('drop-ok'); });
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (er) { /* niet ondersteund */ }
+      move(e.clientX, e.clientY);
+    }
+    function move(x, y) {
+      D.g.style.left = (x - D.dx) + 'px'; D.g.style.top = (y - D.dy) + 'px'; D.x = x; D.y = y;
+      D.g.style.visibility = 'hidden'; var el = document.elementFromPoint(x, y); D.g.style.visibility = '';
+      var row = el && el.closest('.cd.drop-ok');
+      if (D.hover !== row) { if (D.hover) D.hover.classList.remove('drop-hover'); if (row) row.classList.add('drop-hover'); D.hover = row; }
+      var m = 70, H = window.innerHeight;
+      D.sv = y < m + 60 ? -Math.ceil((m + 60 - y) / 6) : y > H - m - 70 ? Math.ceil((y - (H - m - 70)) / 6) : 0;
+      if (D.sv && !D.raf) D.raf = requestAnimationFrame(scroll);
+    }
+    function scroll() { D && (D.raf = 0); if (!D || !D.on || !D.sv) return; window.scrollBy(0, D.sv); move(D.x, D.y); }
+    function end(drop) {
+      if (!D) return;
+      clearTimeout(D.timer);
+      var d = D;
+      D = null;
+      if (!d.on) return;
+      d.g.remove(); d.tile.classList.remove('dragging'); document.body.classList.remove('dragmode');
+      document.querySelectorAll('.drop-ok,.drop-hover').forEach(function (x) { x.classList.remove('drop-ok', 'drop-hover'); });
+      window.__noClick = Date.now();
+      if (drop && d.hover) editWo(d.tile.getAttribute('data-o'), 'move', d.hover.getAttribute('data-d'));
+      else if (drop) toast('Sleep naar een dag in dezelfde week, vanaf vandaag.');
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (e.button) return;
+      var sum = e.target.closest('details.tl.drag>summary'); if (!sum || D) return;
+      D = { tile: sum.parentNode, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false, touch: e.pointerType !== 'mouse' };
+      D.timer = setTimeout(function () { if (D && !D.on) start({ clientX: D.x, clientY: D.y }); }, D.touch ? HOLD : 250);
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!D) return;
+      if (!D.on) {
+        var dist = Math.abs(e.clientX - D.x0) + Math.abs(e.clientY - D.y0);
+        D.x = e.clientX; D.y = e.clientY;
+        if (dist > 8) { if (D.touch) { clearTimeout(D.timer); D = null; } else start(e); }
+        return;
+      }
+      move(e.clientX, e.clientY);
+    });
+    document.addEventListener('pointerup', function () { end(true); });
+    document.addEventListener('pointercancel', function () { end(false); });
+    // tijdens het slepen niet scrollen of tekst selecteren
+    document.addEventListener('touchmove', function (e) { if (D && D.on) e.preventDefault(); }, { passive: false });
+    document.addEventListener('contextmenu', function (e) { if (D || e.target.closest('details.tl.drag')) e.preventDefault(); });
+    document.addEventListener('click', function (e) { if (window.__noClick && Date.now() - window.__noClick < 400 && e.target.closest('.tl,.cd')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  })();
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
