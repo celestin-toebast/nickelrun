@@ -1187,7 +1187,62 @@
     h += shoesCard();
     h += icuCard();
     h += calCard();
+    h += moveCard();
     return h;
+  }
+
+
+  /* ---------- gegevens meenemen (back-up en terugzetten, bijvoorbeeld bij een nieuw webadres) ---------- */
+  var BK_NAME = 'nickelrun-backup';
+  function bkCollect(withKey) {
+    var o = {};
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^(sr:|loopcoach:)/.test(k) && (withKey || k !== 'sr:icu:key')) o[k] = localStorage.getItem(k); } } catch (e) { /* geen opslag */ }
+    if (!S.demo && S.plan !== undefined) o['loopcoach:v1'] = JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts });
+    return o;
+  }
+  async function bkMake() {
+    var cb = document.querySelector('[data-bk="key"]'), withKey = !!(cb && cb.checked);
+    if (S.demo) { toast('Je bekijkt de demo. Ga eerst terug naar je eigen gegevens.'); return; }
+    var data = bkCollect(withKey), runs = S.acts.length;
+    var json = JSON.stringify({ app: 'nickelrun', v: 1, at: new Date().toISOString(), from: location.host, runs: runs, data: data });
+    var name = BK_NAME + '-' + today() + '.json';
+    try {
+      var file = new File([json], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'NickelRun back-up' }); toast('Back-up gedeeld. Bewaar hem ergens veilig.'); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    await browserSave(name, json);
+  }
+  function bkRead(file) {
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var j = JSON.parse(r.result);
+        if (!j || j.app !== 'nickelrun' || !j.data || typeof j.data !== 'object') throw new Error('x');
+        var core = j.data['loopcoach:v1'] ? JSON.parse(j.data['loopcoach:v1']) : null;
+        if (!core || !core.profile) throw new Error('x');
+        S.restore = j; S.confirm = 'restore'; render();
+      } catch (e) { toast('Dit is geen NickelRun-back-up.'); }
+    };
+    r.readAsText(file);
+  }
+  function bkApply() {
+    var j = S.restore; if (!j) return;
+    try {
+      Object.keys(j.data).forEach(function (k) { if (/^(sr:|loopcoach:)/.test(k) && typeof j.data[k] === 'string') localStorage.setItem(k, j.data[k]); });
+    } catch (e) { toast('Terugzetten lukte niet (opslag vol of geblokkeerd).'); return; }
+    S.restore = null; toast('Gegevens teruggezet. De app start opnieuw.');
+    setTimeout(function () { location.href = location.pathname; }, 700);
+  }
+  function moveCard() {
+    var h = '<div class="card" style="margin-top:14px"><h2>Gegevens meenemen</h2><p class="muted small" style="margin:0 0 10px">NickelRun bewaart alles in je browser, per webadres. Op een nieuw adres of een nieuwe telefoon begin je dus leeg. Maak hier een back-up en zet hem daar terug: je schema, runs, stickers, XP en instellingen komen mee.</p>' +
+      '<div class="row"><button class="btn primary" data-a="bk-make">Back-up maken</button><label class="btn" style="cursor:pointer">Back-up terugzetten<input type="file" accept=".json,application/json" data-bk="file" style="display:none"></label></div>' +
+      '<label class="check" style="margin-top:10px;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-bk="key"><span class="small">Intervals.icu-sleutel meenemen <span class="muted">(staat dan leesbaar in het bestand; laat uit en voer hem op het nieuwe adres opnieuw in als je twijfelt)</span></span></label>';
+    if (S.confirm === 'restore' && S.restore) {
+      var j = S.restore, core = JSON.parse(j.data['loopcoach:v1']);
+      h += '<div class="notice bad" style="margin-top:12px"><b class="k">Terugzetten?</b>Back-up van ' + esc(fmtD(String(j.at).slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' })) + (j.from ? ' (' + esc(j.from) + ')' : '') + ' met ' + ((core.acts || []).length) + ' runs' + (core.plan ? ' en een schema' : '') + '. Wat nu op dit toestel staat, wordt vervangen. <div class="row" style="margin-top:8px"><button class="btn primary" data-a="bk-apply">Ja, terugzetten</button><button class="btn" data-a="bk-no">Annuleren</button></div></div>';
+    }
+    return h + '</div>';
   }
 
   /* ---------- extra's: koersboek, belasting, gevoel en schoenen ---------- */
@@ -1497,6 +1552,9 @@
     var a = b.getAttribute('data-a');
     switch (a) {
       case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; render(); window.scrollTo(0, 0); break;
+      case 'bk-make': bkMake(); break;
+      case 'bk-apply': bkApply(); break;
+      case 'bk-no': S.restore = null; S.confirm = ''; render(); break;
       case 'goto-wo': var gd = b.getAttribute('data-d'); S.tab = 'schema'; S.keepOpen = { from: 'wo-' + gd, to: 'wo-' + gd }; render(); var ge = document.querySelector('[data-k="wo-' + gd + '"]'); if (ge) ge.scrollIntoView({ block: 'center' }); break;
       case 'vg-r': S.vg = { r: b.getAttribute('data-v'), off: 0 }; render(); break;
       case 'vg-off': var vg = S.vg || (S.vg = { r: 'M', off: 0 }); vg.off = Math.max(0, vg.off + (+b.getAttribute('data-n'))); render(); break;
@@ -1564,6 +1622,7 @@
   });
   document.addEventListener('change', function (e) {
     var el = e.target, f = el.getAttribute('data-f'), p = el.getAttribute('data-p'), r = el.getAttribute('data-r');
+    if (el.getAttribute('data-bk') === 'file') { bkRead(el.files && el.files[0]); el.value = ''; return; }
     if (f === 'exportScope') { S.exportScope = el.value; return; }
     if (el.getAttribute('data-min') && S.plan) {
       var sp3 = JSON.parse(JSON.stringify(S.plan.spec)); sp3.minKm = +el.value;
