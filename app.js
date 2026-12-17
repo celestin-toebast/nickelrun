@@ -190,6 +190,7 @@
         await persist({ months: res.months });
         if (S.plan) { var r = E.adaptPlan(S.plan, S.acts, S.profile, t); if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); } }
       }
+      if (res.added) { var rn = await icuRename(false); if (rn) res.renamed = rn; }
       if (interactive || res.added) toast(res.added ? res.added + ' nieuwe run' + (res.added === 1 ? '' : 's') + ' uit Intervals.icu' + (res.upgraded ? ', ' + res.upgraded + ' aangevuld' : '') + '.' : res.upgraded ? res.upgraded + ' runs aangevuld met details.' : 'Geen nieuwe runs gevonden.');
       render();
     } catch (e) { if (interactive) toast('Ophalen mislukt: ' + (e && e.message || 'fout')); }
@@ -284,6 +285,27 @@
       toast(ICU.msg); if (S.tab === 'instellingen') render();
     });
   }
+  /* geplande training ↔ gelopen run (laatste 7 dagen): run de naam van de training geven */
+  async function icuRename(interactive) {
+    var I = window.LCIcu; if (!I || S.demo || !S.plan || !I.configured() || !I.namesOn()) return 0;
+    var t = today(), from = E.ymd(E.addDays(E.parseYmd(t), -7)), byDate = {}, done = {}, n = 0;
+    S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { byDate[w.date] = w; }); });
+    try { done = JSON.parse(localStorage.getItem('sr:icu:renamed') || '{}') || {}; } catch (e) { done = {}; }
+    var perDay = {};
+    S.acts.forEach(function (a) {
+      var d = E.actYmd(a); if (!a.icu || a.sport !== 'run' || d < from || d > t || !byDate[d]) return;
+      if (!perDay[d] || a.dist > perDay[d].dist) perDay[d] = a;
+    });
+    var days = Object.keys(perDay);
+    for (var i = 0; i < days.length; i++) {
+      var a = perDay[days[i]], name = byDate[days[i]].title;
+      if (!name || a.name === name || done[a.icu] === name) continue;
+      if (await I.renameActivity(a.icu, name)) { a.name = name; done[a.icu] = name; n++; }
+    }
+    try { localStorage.setItem('sr:icu:renamed', JSON.stringify(done)); } catch (e) { /* geen opslag */ }
+    if (interactive) toast(n ? n + ' run' + (n === 1 ? '' : 's') + ' hernoemd naar de training uit je schema.' : 'Geen runs om te hernoemen in de afgelopen 7 dagen.');
+    return n;
+  }
   function icuCard() {
     var I = window.LCIcu; if (!I) return '';
     var h = '<div class="card" style="margin-top:14px"><h2>Intervals.icu → Garmin</h2>';
@@ -293,6 +315,7 @@
     }
     h += '<p class="muted small">Gekoppeld. ' + (I.wanted() ? 'Elke wijziging in je schema gaat vanzelf naar Intervals.icu.' : 'Tik op Nu versturen om je schema te sturen; daarna gaan wijzigingen vanzelf.') + ' Intervals.icu stuurt alleen de komende 7 dagen door naar Garmin, de rest volgt vanzelf.</p>';
     h += '<div class="row"><button class="btn" data-a="icu-send">Nu versturen</button><button class="btn" data-a="icu-import">Runs ophalen</button><button class="btn" data-a="icu-off">Ontkoppelen</button></div>';
+    h += '<label class="check" style="margin-top:12px;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-a="icu-names"' + (I.namesOn() ? ' checked' : '') + '><span><b>Trainingsnaam naar Strava</b><br><span class="muted small">Na een gelopen training krijgt de activiteit in Intervals.icu de naam uit je schema, bijvoorbeeld "Fartlek 6 × 1 min". Op Strava komt hij alleen als Strava aan Intervals.icu gekoppeld is (Instellingen → Verbindingen → Strava) en "Keep non-Strava activities in sync with Strava" aanstaat.</span></span></label>';
     if (ICU.state) h += '<p class="small" style="margin:8px 0 0">' + esc(ICU.state === 'bezig' ? 'Bezig met versturen…' : ICU.msg) + '</p>';
     return h + '</div>';
   }
@@ -1297,6 +1320,7 @@
       case 'shoe-add': shoeAdd(); break;
       case 'shoe-use': shoeUse(b.getAttribute('data-i')); break;
       case 'shoe-del': shoeDel(b.getAttribute('data-i')); break;
+      case 'icu-names': if (window.LCIcu) { window.LCIcu.setNames(b.checked); if (b.checked) icuRename(true); } break;
       case 'tmr': tmrStart(b); break;
       case 'tmr-stop': tmrStop('Gestopt'); break;
       case 'kr-toggle': krToggle(b.getAttribute('data-r')); break;

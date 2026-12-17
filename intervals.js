@@ -129,6 +129,17 @@
       return { sent: evs.length, changed: fresh.length, deleted: stale, threshold: thr };
     }, function (e) { busy = false; throw e; });
   }
+  /* Naam van een gelopen activiteit aanpassen. Is Strava aan Intervals.icu gekoppeld (met "Keep non-Strava
+     activities in sync with Strava"), dan zet Intervals.icu de nieuwe naam ook op Strava. */
+  function renameActivity(id, name) {
+    return fetch('https://intervals.icu/api/v1/activity/' + encodeURIComponent(id), {
+      method: 'PUT', headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key()), 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ name: name })
+    }).then(function (r) { return r.ok; }, function () { return false; });
+  }
+  var K_NAMES = 'sr:icu:names';
+  function namesOn() { return ls(K_NAMES) === '1'; }
+  function setNames(on) { ls(K_NAMES, on ? '1' : null); }
   /* ---------- gelopen activiteiten ophalen ---------- */
   var RUN_TYPES = { Run: 1, TrailRun: 1, VirtualRun: 1, Treadmill: 1 };
   function listRuns(oldest, newest) {
@@ -181,6 +192,6 @@
   function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); ls(K_SENT, null); if (!v) ls(K_ON, null); }
   function disconnect() { ls(K_KEY, null); ls(K_ON, null); ls(K_SENT, null); }
 
-  var api = { listRuns: listRuns, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
+  var api = { renameActivity: renameActivity, namesOn: namesOn, setNames: setNames, listRuns: listRuns, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCIcu = api;
 })(typeof window !== 'undefined' ? window : globalThis);
