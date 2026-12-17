@@ -69,7 +69,7 @@
     if (data.profile) S.profile = Object.assign(S.profile, data.profile);
     S.plan = data.plan; S.acts = data.acts.sort(function (a, b) { return a.start - b.start; });
   }
-  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
+  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); if (window.NRCloud) window.NRCloud.touch(); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
   async function persist(what) {
     what = what || {}; if (S.demo) return;
     if (what.plan) setTimeout(function () { calSync(false); icuSync(false); }, 50);
@@ -1187,10 +1187,28 @@
     h += shoesCard();
     h += icuCard();
     h += calCard();
+    h += accountCard();
     h += moveCard();
     return h;
   }
 
+
+  /* ---------- account (Supabase) ---------- */
+  function accountCard() {
+    var N = window.NRCloud; if (!N || !N.state.on) return '';
+    var s = N.state, C = window.SR_CONFIG || {}, h = '<div class="card" style="margin-top:14px"><h2>Account</h2>';
+    if (s.sess) {
+      h += '<p class="muted small" style="margin:0 0 10px">Ingelogd' + (s.sess.email ? ' als <b>' + esc(s.sess.email) + '</b>' : '') + '. Je gegevens worden op de achtergrond bewaard in je account en komen op elk toestel mee waar je inlogt.' + (s.last ? ' Laatst gesynchroniseerd: ' + esc(new Date(s.last).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '.' : '') + '</p>';
+      if (s.conflict) h += '<div class="notice bad" style="margin:0 0 10px"><b class="k">Welke gegevens houden?</b>Er staan andere gegevens in je account dan op dit toestel. <div class="row" style="margin-top:8px"><button class="btn primary" data-a="cl-local">Dit toestel bewaren</button><button class="btn" data-a="cl-cloud">Die uit mijn account nemen</button></div></div>';
+      h += '<div class="row"><button class="btn primary" data-a="cl-sync"' + (s.busy ? ' disabled' : '') + '>' + (s.busy ? 'Bezig…' : 'Nu synchroniseren') + '</button><button class="btn" data-a="cl-out">Uitloggen</button></div>';
+    } else {
+      h += '<p class="muted small" style="margin:0 0 10px">Log in om je gegevens veilig te bewaren en op meer toestellen te gebruiken. Zonder account blijft alles gewoon op dit toestel werken.</p>';
+      if (C.googleLogin) h += '<button class="btn primary" data-a="cl-google" style="width:100%;margin-bottom:10px">Inloggen met Google</button>';
+      h += '<label class="f">E-mailadres<input type="email" inputmode="email" autocomplete="email" data-cl="email" placeholder="jij@voorbeeld.nl"></label><div class="row" style="margin-top:8px"><button class="btn' + (C.googleLogin ? '' : ' primary') + '" data-a="cl-mail"' + (s.busy ? ' disabled' : '') + '>Stuur me een inloglink</button></div>';
+    }
+    if (s.msg) h += '<p class="small" style="margin:10px 0 0">' + esc(s.msg) + '</p>';
+    return h + '</div>';
+  }
 
   /* ---------- gegevens meenemen (back-up en terugzetten, bijvoorbeeld bij een nieuw webadres) ---------- */
   var BK_NAME = 'nickelrun-backup';
@@ -1552,6 +1570,12 @@
     var a = b.getAttribute('data-a');
     switch (a) {
       case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; render(); window.scrollTo(0, 0); break;
+      case 'cl-google': window.NRCloud.google(); break;
+      case 'cl-mail': window.NRCloud.mail((document.querySelector('[data-cl=email]') || {}).value); break;
+      case 'cl-sync': window.NRCloud.sync(); break;
+      case 'cl-out': window.NRCloud.out(); break;
+      case 'cl-local': window.NRCloud.keepLocal(); break;
+      case 'cl-cloud': window.NRCloud.keepCloud(); break;
       case 'bk-make': bkMake(); break;
       case 'bk-apply': bkApply(); break;
       case 'bk-no': S.restore = null; S.confirm = ''; render(); break;
@@ -1660,6 +1684,7 @@
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
     if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
     render();
+    if (window.NRCloud) window.NRCloud.onChange(function () { if (S.tab === 'instellingen') render(); });
     setTimeout(nkCelebrate, 600);
     icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {
