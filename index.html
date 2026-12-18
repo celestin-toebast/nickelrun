@@ -310,6 +310,17 @@ body.dragmode{-webkit-user-select:none;user-select:none;cursor:grabbing}
 .wk-goal{margin-top:14px}.wk-goal .dots{display:flex;gap:8px;margin:10px 0 4px}
 .wk-goal .dot{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:15px;color:transparent}
 .wk-goal .dot.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.mq{display:block}.mq-bob{animation:mqbob 2.6s ease-in-out infinite;transform-origin:50% 90%}@keyframes mqbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}@media (prefers-reduced-motion:reduce){.mq-bob{animation:none}}
+.mc-top{display:flex;gap:12px;align-items:center}.mc-fig{flex:none;width:150px;height:150px;border-radius:20px;background:radial-gradient(circle at 50% 70%,#fff6d6,#ffe9a8 60%,#ffd96b);display:grid;place-items:center;overflow:hidden}
+.mc-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.mc-name{font-size:20px;font-weight:750}.mc-stars{color:#e3a21a;font-size:15px}.mc-info .bar{height:10px;border-radius:6px;background:var(--surface-2);margin:6px 0 4px;overflow:hidden}.mc-info .bar i{display:block;height:100%;background:linear-gradient(90deg,#2a6fb0,#6fd3a6)}.mc-next{color:var(--text-2)}
+.mc-chest{width:100%;margin-top:12px;font-size:16px;padding:12px}
+.mc-edit{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:14px}
+.mc-sp{display:flex;gap:8px}.mc-pick{flex:1;border:2px solid var(--line);border-radius:14px;background:var(--surface);padding:6px 2px;display:flex;flex-direction:column;align-items:center;font:inherit;font-size:13px;color:inherit;cursor:pointer}.mc-pick.on{border-color:#2a6fb0;background:var(--surface-2)}
+.mc-cols{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.mc-col{width:34px;height:34px;border-radius:50%;border:3px solid var(--surface);box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}.mc-col.on{box-shadow:0 0 0 3px #2a6fb0}
+.mc-slots{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}button.chip{font:inherit;font-size:13px;color:inherit;background:var(--surface);cursor:pointer}.mc-slot{flex:none}.mc-slot.on{background:#2a6fb0;color:#fff;border-color:#2a6fb0}
+.mc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:8px}.mc-item{border:2px solid var(--line);border-radius:14px;background:var(--surface);padding:6px 4px;display:flex;flex-direction:column;align-items:center;text-align:center;font:inherit;color:inherit;cursor:pointer}.mc-item b{font-size:12px;line-height:1.2}.mc-item small{font-size:11px;color:var(--text-2);line-height:1.2}.mc-item.on{border-color:#2a6fb0}.mc-item.off{opacity:.55;cursor:default}.mc-item.off svg{filter:grayscale(1)}
+.mq-ico{width:50px;height:50px;border-radius:14px;background:linear-gradient(135deg,#fff3c4,#ffd96b);display:grid;place-items:center;flex:none;overflow:hidden}
+.mc-pt{display:flex;justify-content:center;margin:6px 0 0}
 .badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin-top:12px}
 .badge{border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center;font-size:12px;line-height:1.25;color:var(--text-2)}
 .badge i{display:block;font-style:normal;font-size:24px;margin-bottom:2px}
@@ -335,6 +346,7 @@ body.dragmode{-webkit-user-select:none;user-select:none;cursor:grabbing}
 <script src="config.js"></script>
 <script src="sync.js"></script>
 <script src="partner.js"></script>
+<script src="mascot.js"></script>
 <script src="gcal.js"></script>
 <script src="intervals.js"></script>
 <script src="kracht.js"></script>

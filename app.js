@@ -474,12 +474,73 @@
   ];
   /* levels: XP = 10 per km + 25 per voltooide training + 50 per week op rij alles gedaan */
   var LEVELS = [[0, 'Bankzitter', '🛋️'], [100, 'Rondjesloper', '👟'], [250, 'Parkrenner', '🌳'], [500, 'Kilometervreter', '🍽️'], [800, 'Duurloopdier', '🐎'], [1200, 'Tempobeest', '⚡'], [1700, 'Asfaltheld', '🦸'], [2300, 'Kilometerkoning', '👑'], [3000, 'Legende', '🏆']];
+  var HIGH = [['Legende', '🏆'], ['Marathonmonster', '👹'], ['Windbreker', '🌪️'], ['Bliksemschicht', '⚡'], ['Titaan', '🗿'], ['Onverslaanbaar', '🛡️'], ['Mythe', '🐉'], ['Eindbaas', '👾']];
+  /* na level 9 gaat het door zonder einde: elk level 1000 XP, met een nieuwe titel en na een rondje een cijfer erachter */
   function nkLevel(xp) {
     var i = 0; while (i + 1 < LEVELS.length && xp >= LEVELS[i + 1][0]) i++;
     var lv = { n: i + 1, name: LEVELS[i][1], ico: LEVELS[i][2], from: LEVELS[i][0], to: LEVELS[i + 1] ? LEVELS[i + 1][0] : null };
-    if (!lv.to) { var extra = Math.floor((xp - lv.from) / 1000); lv.n += extra; if (extra) lv.name += ' ' + (extra + 1); lv.from += extra * 1000; lv.to = lv.from + 1000; }
+    if (!lv.to) {
+      var extra = Math.floor((xp - lv.from) / 1000), rnd = Math.floor(extra / HIGH.length), h = HIGH[extra % HIGH.length];
+      lv.n += extra; lv.name = h[0] + (rnd ? ' ' + (rnd + 1) : ''); lv.ico = h[1]; lv.from += extra * 1000; lv.to = lv.from + 1000;
+    }
+    lv.stars = Math.floor((lv.n - 1) / 10);
     if (lv.name === 'Kilometerkoning' && isNikki()) lv.name = 'Kilometerkoningin';
     return lv;
+  }
+
+  /* ---------- mascotte: character, uitrusting en kistjes (voor jullie allebei) ---------- */
+  function mcData() {
+    var m = S.profile.mascot;
+    if (!m || typeof m !== 'object') m = S.profile.mascot = { sp: 'vos', col: '', nm: '', eq: {}, opened: {}, seen: null, best: 0, made: false };
+    if (!m.eq || typeof m.eq !== 'object') m.eq = {};
+    if (!m.opened || typeof m.opened !== 'object') m.opened = {};
+    return m;
+  }
+  function mcCtx(ann, t) {
+    var M = window.NRMascot, m = mcData(), lv = nkLevel(nkXp(ann, t)), cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur];
+    var st = nkStreak(ann, cur) + (wk && wk.workouts.length && wk.workouts.every(function (w) { return w.state === 'done' || w.state === 'partial'; }) ? 1 : 0);
+    if (st > (m.best || 0)) { m.best = st; persist({ profile: true }); }
+    var ctx = { lvl: lv.n, best: m.best || 0, km: nkTotalKm(t), opened: m.opened }, have = M.owned(ctx);
+    var dates = nkAllStickers(ann, t).map(function (x) { return x.date; });
+    return { lv: lv, m: m, have: have, chests: M.chests(dates, m.opened), ctx: ctx };
+  }
+  function mcFig(px, bob, lvlN) {
+    var m = mcData(); return window.NRMascot.svg({ sp: m.sp, col: m.col, nm: m.nm, eq: m.eq }, lvlN || 1, px, { bob: bob });
+  }
+  function mcShare(lvN) { var m = mcData(); return { sp: m.sp, col: m.col, nm: (m.nm || '').slice(0, 20), eq: m.eq, l: lvN }; }
+  function mascotCard(ann, t) {
+    var M = window.NRMascot, c = mcCtx(ann, t), m = c.m, lv = c.lv, xp = nkXp(ann, t), h = '', edit = S.mcEdit || !m.made, slot = S.mcSlot || 'hat';
+    var stars = lv.stars ? ' <span class="mc-stars" title="Elke 10 levels een ster">' + (lv.stars > 5 ? '★×' + lv.stars : '★'.repeat(lv.stars)) + '</span>' : '';
+    var nx = M.nextReward(c.ctx, c.have), reveal = S.mcReveal && M.BY[S.mcReveal];
+    h += '<div class="card mc-card"><div class="mc-top"><div class="mc-fig">' + mcFig(150, true, lv.n) + '</div><div class="mc-info">' +
+      '<div class="mc-name">' + esc(m.nm || M.SPECIES[m.sp].name) + stars + '</div><b>Level ' + lv.n + ' · ' + esc(lv.name) + '</b>' +
+      '<div class="bar" title="' + xp + ' XP"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></div>' +
+      '<span class="small muted">' + xp + ' XP · nog ' + (lv.to - xp) + ' tot level ' + (lv.n + 1) + '</span>' +
+      (nx ? '<span class="small mc-next">Volgende beloning: ' + esc(nx.name) + ' op level ' + nx.req + '</span>' : '') + '</div></div>';
+    if (reveal) h += '<div class="notice ok" style="margin:10px 0 0"><b class="k">Nieuw item!</b>' + esc(reveal.name) + (m.eq[reveal.slot] === reveal.id ? ' staat meteen aan.' : ' zit nu in je kast.') + '</div>';
+    if (c.chests.length) h += '<button class="btn primary mc-chest" data-a="mc-open">🎁 Open een kistje (' + c.chests.length + ')</button>';
+    h += '<div class="row" style="margin-top:10px"><button class="btn" data-a="mc-edit">' + (edit ? 'Klaar' : 'Aanpassen') + '</button></div>';
+    if (edit) {
+      h += '<div class="mc-edit">' + (!m.made ? '<p class="small" style="margin:0 0 8px"><b>Kies je mascotte.</b> Hij of zij groeit mee met je level en krijgt nieuwe spullen.</p>' : '') + '<div class="mc-sp">' +
+        Object.keys(M.SPECIES).map(function (k) { return '<button class="mc-pick' + (m.sp === k ? ' on' : '') + '" data-a="mc-sp" data-v="' + k + '" aria-label="' + esc(M.SPECIES[k].name) + '">' + M.svg({ sp: k, col: m.col, eq: {} }, 1, 64) + '<span>' + esc(M.SPECIES[k].name) + '</span></button>'; }).join('') + '</div>' +
+        '<div class="mc-cols" role="group" aria-label="Kleur">' + M.COLORS.map(function (k) { return '<button class="mc-col' + ((m.col || M.SPECIES[m.sp].col) === k ? ' on' : '') + '" style="background:' + k + '" data-a="mc-col" data-v="' + k + '" aria-label="Kleur ' + k + '"></button>'; }).join('') + '</div>' +
+        '<div class="row" style="margin-top:8px"><label class="f" style="flex:1">Naam<input type="text" maxlength="20" data-mc="name" placeholder="Bijvoorbeeld Flits" value="' + esc(m.nm || '') + '"></label><button class="btn primary" data-a="mc-save">Opslaan</button></div></div>';
+    }
+    h += '<h3 style="margin-top:14px">Kleedkamer</h3><div class="mc-slots" role="tablist">' + M.SLOTS.map(function (sl) { return '<button class="chip mc-slot' + (slot === sl[0] ? ' on' : '') + '" role="tab" aria-selected="' + (slot === sl[0]) + '" data-a="mc-slot" data-v="' + sl[0] + '">' + sl[1] + '</button>'; }).join('') + '</div><div class="mc-grid">';
+    M.ITEMS.filter(function (it) { return it.slot === slot; }).forEach(function (it) {
+      var has = !!c.have[it.id], on = m.eq[slot] === it.id, eq = {}; eq[slot] = it.id;
+      h += '<button class="mc-item' + (on ? ' on' : '') + (has ? '' : ' off') + '"' + (has ? ' data-a="mc-eq" data-v="' + it.id + '" aria-pressed="' + on + '"' : ' disabled') + '>' + M.svg({ sp: m.sp, col: m.col, eq: eq }, lv.n, 64) +
+        '<b>' + esc(it.name) + '</b><small>' + (has ? (on ? 'Aan' : 'Aantrekken') : '🔒 ' + esc(M.reqText(it))) + '</small></button>';
+    });
+    if (m.eq[slot]) h += '</div><div class="row" style="margin-top:8px"><button class="btn" data-a="mc-eq" data-v="' + m.eq[slot] + '">Uitdoen</button></div>'; else h += '</div>';
+    return h + '</div>';
+  }
+  /* sla nieuw behaalde items één keer op en geef de namen terug (voor het feestje) */
+  function mcNew(ann, t) {
+    var c = mcCtx(ann, t), ids = Object.keys(c.have), prev = c.m.seen, fresh = [];
+    if (prev) fresh = ids.filter(function (id) { return prev.indexOf(id) < 0; });
+    if (!prev || fresh.length) { c.m.seen = ids; persist({ profile: true }); }
+    return fresh.map(function (id) { return window.NRMascot.BY[id].name; });
   }
   function nkXp(ann, t) {
     var done = nkAllStickers(ann, t).length, km = nkTotalKm(t), full = nkBank().fullWeeks + (ann ? nkFullWeeks(ann, t) : 0);
@@ -587,8 +648,8 @@
     var done = nkAllStickers(ann, t), km = nkTotalKm(t), streak = nkStreak(ann, E.currentWeekIdx(S.plan, t));
     var MS = nk ? MILESTONES : MILESTONES_ALL, next = MS.filter(function (m) { return m[0] > km; })[0], got = MS.filter(function (m) { return m[0] <= km; }).pop();
     var xp = nkXp(ann, t), lv = nkLevel(xp), nm = (S.profile.name || '').split(' ')[0];
-    h += '<div class="card sticker-card"><div class="lvl"><span class="lvl-ico" aria-hidden="true">' + lv.ico + '</span><div class="lvl-txt"><b>Level ' + lv.n + ' · ' + esc(lv.name) + '</b><div class="bar" title="' + xp + ' XP"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></div><span class="small muted">' + xp + ' XP · nog ' + (lv.to - xp) + ' tot level ' + (lv.n + 1) + '</span></div></div>' +
-      '<h2 style="margin-top:14px">' + (nm ? esc(nm) + '\'s stickerboek' : 'Stickerboek') + '</h2>' +
+    h += mascotCard(ann, t) + '<div class="card sticker-card">' +
+      '<h2 style="margin-top:0">' + (nm ? esc(nm) + '\'s stickerboek' : 'Stickerboek') + '</h2>' +
       '<p class="muted small" style="margin:0 0 8px">Elke training die je doet zoals hij op het schema staat, levert een sticker op. XP: 10 per km, 25 per training, 50 per week waarin je alles deed. Alles blijft optellen, ook als je een nieuw schema of doel kiest.</p>' +
       (done.length ? '<div class="stickers">' + done.slice(-40).map(function (w) { return '<span title="' + esc(fmtD(w.date, { day: 'numeric', month: 'short' }) + ': ' + w.title) + '">' + nkSticker(w.date) + '</span>'; }).join('') + '</div>' : '<p class="small">Nog leeg. Je eerste sticker komt na je eerste training. 🌟</p>') +
       '<div class="nk-stats"><span><b>' + done.length + '</b> stickers</span><span><b>' + kmS(km) + '</b> km gelopen</span>' + (streak ? '<span>🔥 <b>' + streak + '</b> ' + (streak === 1 ? 'week' : 'weken') + ' alles gedaan</span>' : '') + '</div>' +
@@ -606,12 +667,13 @@
     var first = !Object.keys(seen).length, recent = E.ymd(E.addDays(E.parseYmd(t), -3)), fresh = null;
     nkDoneList(ann, t).forEach(function (w) { if (!seen[w.date]) { seen[w.date] = 1; if (!first && w.date >= recent) fresh = w; } });
     try { localStorage.setItem('sr:nk:seen', JSON.stringify(seen)); } catch (e) { /* geen opslag */ }
-    var up = prevLv && lv.n > prevLv;
-    if (!fresh && !up) return;
+    var up = prevLv && lv.n > prevLv, nw = mcNew(ann, t), ni = nw.length ? ' Nieuw voor je mascotte: ' + nw.join(', ') + '.' : '';
+    if (!fresh && !up && !nw.length) return;
     confetti();
     setTimeout(function () {
-      toast(up ? lv.ico + ' Level omhoog! Je bent nu level ' + lv.n + ': ' + lv.name + '.' + (isNikki() ? ' – Célestin' : '')
-        : nkSticker(fresh.date) + ' Gelukt! ' + fresh.title + ' staat erop. Nieuwe sticker voor je boek.' + (isNikki() ? ' – Célestin' : ''));
+      if (!up && !fresh) { toast('🎁 Je mascotte heeft iets nieuws:' + ni.replace(' Nieuw voor je mascotte:', '') + ' Kijk bij Voortgang.'); return; }
+      toast(up ? lv.ico + ' Level omhoog! Je bent nu level ' + lv.n + ': ' + lv.name + '.' + ni + (isNikki() ? ' – Célestin' : '')
+        : nkSticker(fresh.date) + ' Gelukt! ' + fresh.title + ' staat erop. Nieuwe sticker voor je boek.' + ni + (isNikki() ? ' – Célestin' : ''));
     }, 300);
   }
   function confetti() {
@@ -961,7 +1023,7 @@
       var ld = lastDone(ann), la = ld && ld.date !== t && E.analyzeWorkout(ld, maxHr());
       if (la) h += '<div class="card" style="margin-top:14px"><div class="tag">Laatste training · ' + esc(fmtD(ld.date)) + '</div><h2 style="margin-top:4px">' + esc(ld.title) + ' ' + scoreChip(la) + '</h2><ul class="small" style="margin:4px 0 0;padding-left:18px">' + la.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>';
       var xp = nkXp(ann, t), lv = nkLevel(xp);
-      h += '<button class="card lvlmini" data-a="tab" data-t="voortgang"><span class="lvl-ico" aria-hidden="true">' + lv.ico + '</span><span class="lvl-txt"><b>Level ' + lv.n + ' · ' + esc(lv.name) + '</b><span class="bar"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></span><span class="small muted">' + xp + ' XP · stickers en records in Voortgang</span></span><span class="chev">›</span></button>';
+      h += '<button class="card lvlmini" data-a="tab" data-t="voortgang"><span class="mq-ico">' + mcFig(46, false, lv.n) + '</span><span class="lvl-txt"><b>Level ' + lv.n + ' · ' + esc(lv.name) + (mcCtx(ann, t).chests.length ? ' · 🎁' : '') + '</b><span class="bar"><i style="width:' + Math.round((xp - lv.from) / (lv.to - lv.from) * 100) + '%"></i></span><span class="small muted">' + xp + ' XP · stickers en records in Voortgang</span></span><span class="chev">›</span></button>';
     }
     h += feelCard(t);
     return h;
@@ -1254,7 +1316,7 @@
   function partnerShareData(ann, t) {
     var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk) return null;
     var n = wk.workouts.length, d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, xp = nkXp(ann, t), lv = nkLevel(xp);
-    return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)) };
+    return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)), mc: mcShare(lv.n) };
   }
   function partnerCard() {
     var P = window.NRPartner; if (!ptOn() || !P.state.partner) return '';
@@ -1263,7 +1325,7 @@
     var ago = p.updated_at ? Math.round((Date.now() - new Date(p.updated_at).getTime()) / 3600000) : null;
     return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Samen: ' + esc(nm) + '</h2>' + (d.streak ? '<span class="chip">🔥 ' + d.streak + (d.streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
       '<div class="dots">' + dots + '</div><p class="small" style="margin:6px 0 0"><b>' + (d.d || 0) + ' van ' + (d.n || 0) + ' trainingen</b> · ' + (d.km || 0).toString().replace('.', ',') + ' km deze week</p>' +
-      '<p class="small muted" style="margin:4px 0 0">' + esc(d.ico || '') + ' Level ' + esc(d.lvl || 1) + ' · ' + esc(d.lvn || '') + ' · ' + esc(d.total || 0) + ' km in totaal' + (ago !== null && ago >= 24 ? ' · bijgewerkt ' + Math.floor(ago / 24) + ' d geleden' : '') + '</p></div>';
+      (d.mc && window.NRMascot ? '<div class="mc-pt">' + window.NRMascot.svg(d.mc, d.mc.l || 1, 56) + '</div>' : '') + '<p class="small muted" style="margin:4px 0 0">' + esc(d.ico || '') + ' Level ' + esc(d.lvl || 1) + ' · ' + esc(d.lvn || '') + ' · ' + esc(d.total || 0) + ' km in totaal' + (ago !== null && ago >= 24 ? ' · bijgewerkt ' + Math.floor(ago / 24) + ' d geleden' : '') + '</p></div>';
   }
   function partnerSettings() {
     var P = window.NRPartner; if (!ptOn()) return '';
@@ -1648,7 +1710,18 @@
     var b = e.target.closest('[data-a]'); if (!b) return;
     var a = b.getAttribute('data-a');
     switch (a) {
-      case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; render(); window.scrollTo(0, 0); break;
+      case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; S.mcReveal = null; render(); window.scrollTo(0, 0); break;
+      case 'mc-edit': { var m0 = mcData(); if (!m0.made) { m0.made = true; S.mcEdit = false; persist({ profile: true }); } else S.mcEdit = !S.mcEdit; render(); break; }
+      case 'mc-sp': { var m1 = mcData(); m1.sp = b.getAttribute('data-v'); S.mcEdit = true; persist({ profile: true }); render(); break; }
+      case 'mc-col': { var m2 = mcData(); m2.col = b.getAttribute('data-v'); S.mcEdit = true; persist({ profile: true }); render(); break; }
+      case 'mc-save': { var m3 = mcData(), ni2 = document.querySelector('[data-mc=name]'); m3.nm = ((ni2 && ni2.value) || '').trim().slice(0, 20); m3.made = true; S.mcEdit = false; persist({ profile: true }); partnerSync(); render(); toast('Opgeslagen.'); break; }
+      case 'mc-slot': S.mcSlot = b.getAttribute('data-v'); render(); break;
+      case 'mc-eq': { var m4 = mcData(), it4 = window.NRMascot.BY[b.getAttribute('data-v')]; if (it4) { if (m4.eq[it4.slot] === it4.id) delete m4.eq[it4.slot]; else m4.eq[it4.slot] = it4.id; persist({ profile: true }); partnerSync(); render(); } break; }
+      case 'mc-open': {
+        var tt = today(), cc = S.plan ? mcCtx(E.annotate(S.plan, S.acts, tt), tt) : null, ch = cc && cc.chests[0];
+        if (ch) { var m5 = mcData(), it5 = window.NRMascot.BY[ch.id]; m5.opened[ch.date] = ch.id; if (!m5.eq[it5.slot]) m5.eq[it5.slot] = it5.id; if (m5.seen) m5.seen.push(ch.id); S.mcReveal = ch.id; S.mcSlot = it5.slot; persist({ profile: true }); partnerSync(); confetti(); render(); }
+        break;
+      }
       case 'pt-read': window.NRPartner.markRead(+b.getAttribute('data-id')); break;
       case 'pt-save': { var pe = (document.querySelector('[data-pt=email]') || {}).value || ''; pe = pe.trim().toLowerCase(); if (pe && !/^\S+@\S+\.\S+$/.test(pe)) { toast('Dat is geen geldig e-mailadres.'); break; } S.profile.partnerEmail = pe; persist({ profile: true }); partnerSync(); toast(pe ? 'Opgeslagen.' : 'Partner losgekoppeld.'); render(); break; }
       case 'pt-send': { var tx = document.querySelector('[data-pt=msg]'); window.NRPartner.send(S.profile.partnerEmail, tx && tx.value).then(function (ok) { if (ok) { var t2 = document.querySelector('[data-pt=msg]'); if (t2) t2.value = ''; } }); break; }
