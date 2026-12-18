@@ -260,12 +260,14 @@
       e.userData.s = s; e.userData.r = e.rotation.z; P.ears.push(e);
     });
     /* sokkel en sterren */
+    if (!opt.noPed) {
     var pt = lvl < 10 ? 0 : lvl < 25 ? 1 : lvl < 50 ? 2 : lvl < 75 ? 3 : lvl < 100 ? 4 : 5;
     var pm = [std('#7cc36b', 0.9), std('#b07a46', 0.65), metal('#d6dbe2', 0.25), metal('#f0b93a', 0.25), gem('#dff6ff'), irid('#ffffff', 1)][pt];
     var ped = mk(CYL(0.95, 1.0, 0.16, 64), pm, [0, -0.08, 0], null, null, root); ped.receiveShadow = true; ped.castShadow = false;
     if (pt >= 2) mk(TOR(0.96, 0.03, null, 8), pm, [0, 0, 0], null, [PI / 2, 0, 0], root);
     var ns = Math.min(10, Math.floor(lvl / 10));
     if (ns) { var sg = grp([0, 2.9, 0], null, root); for (var i = 0; i < ns; i++) { var a = i / ns * PI * 2; mk(EXT('star', starShape, 0.25), glow('#ffd34d', 1), [Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55], 0.07, null, sg); } anims.push(function (t) { sg.rotation.y = t * 0.6; }); }
+    }
 
     /* uitrusting */
     var X = { hg: hg, body: body, root: root, anims: anims, P: P, c: c, sp: s0, dog: dog };

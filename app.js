@@ -539,7 +539,7 @@
       var src = u.it.src, left = src === 'lvl' ? 'nog ' + u.left + (u.left === 1 ? ' level' : ' levels') : src === 'km' ? 'nog ' + kmS(u.left) + ' km' : src === 'runs' ? 'nog ' + u.left + (u.left === 1 ? ' training' : ' trainingen') : 'nog ' + u.left + (u.left === 1 ? ' week' : ' weken') + ' alles doen';
       return '<div class="mc-up-i">' + mcThumb({ sp: m.sp, col: m.col, eq: (function () { var e = {}; e[u.it.slot] = u.it.id; return e; })() }, lv.n, 44, MC_VIEW[u.it.slot] || {}) + '<div><b>' + esc(u.it.name) + '</b><small>' + esc(M.reqText(u.it)) + ' · ' + left + '</small><span class="bar"><i style="width:' + u.pct + '%"></i></span></div></div>';
     }).join('') + '</div>';
-    h += '<div class="row" style="margin-top:10px"><button class="btn" data-a="mc-edit">' + (edit ? 'Klaar' : 'Dier, kleur en naam') + '</button></div>';
+    h += '<div class="row" style="margin-top:10px"><button class="btn" data-a="mc-edit">' + (edit ? 'Klaar' : 'Dier, kleur en naam') + '</button><button class="btn" data-a="mc-float" aria-pressed="' + (m.float !== false) + '">' + (m.float !== false ? 'Op Vandaag: aan' : 'Op Vandaag: uit') + '</button></div>';
     if (edit) {
       h += '<div class="mc-edit">' + (!m.made ? '<p class="small" style="margin:0 0 8px"><b>Kies je mascotte.</b> Hij groeit mee met je level en verdient spullen met elke training.</p>' : '') + '<div class="mc-sp">' +
         Object.keys(M.SPECIES).map(function (k) { return '<button class="mc-pick' + (m.sp === k ? ' on' : '') + '" data-a="mc-sp" data-v="' + k + '" aria-pressed="' + (m.sp === k) + '">' + mcThumb({ sp: k, col: k === m.sp ? m.col : '', eq: {} }, 1, 72, { close: 'head' }) + '<span>' + esc(M.SPECIES[k].name) + '</span></button>'; }).join('') + '</div>' +
@@ -559,6 +559,68 @@
     });
     h += '</div>' + (m.eq[slot] ? '<div class="row" style="margin-top:8px"><button class="btn" data-a="mc-eq" data-v="' + m.eq[slot] + '">' + (slot === 'scene' ? 'Terug naar het park' : slot === 'emote' ? 'Terug naar zwaaien' : 'Uitdoen') + '</button></div>' : '');
     return h + '</div>';
+  }
+
+  /* zwevende mascotte op Vandaag: zelf te verslepen, plek per toestel bewaard, tikken = iets zeggen */
+  function mcSay(ann, t) {
+    var M = window.NRMascot, c = mcCtx(ann, t), nm = (S.profile.name || '').split(' ')[0], L = [];
+    if (c.chests.length && M.lootFor(c.chests[0], c.ctx.km, c.have)) L.push('Er staat een kistje voor je klaar! 🎁');
+    M.upcoming(c.ctx, c.have).forEach(function (u) {
+      var src = u.it.src, left = src === 'lvl' ? u.left + (u.left === 1 ? ' level' : ' levels') : src === 'km' ? kmS(u.left) + ' km' : src === 'runs' ? u.left + (u.left === 1 ? ' training' : ' trainingen') : u.left + (u.left === 1 ? ' week' : ' weken') + ' alles doen';
+      L.push('Nog ' + left + ' tot ' + u.it.name.toLowerCase() + '!');
+    });
+    var wk = ann.weeks[E.currentWeekIdx(S.plan, t)];
+    if (wk && wk.workouts.length) { var d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, n = wk.workouts.length; L.push(d >= n ? 'Je week is vol. Wat een topper! 🏆' : 'Nog ' + (n - d) + (n - d === 1 ? ' training' : ' trainingen') + ' deze week. Samen halen we het!'); }
+    L.push('Zullen we gaan lopen?' + (nm ? ' Hup ' + nm + '!' : ''), 'Rustig is het nieuwe snel. 🐢', 'Ik ben level ' + c.lv.n + '. Dankzij jou! 💛');
+    return L;
+  }
+  var mcFl = { key: null, say: [], i: 0 };
+  function mcFloat() {
+    var el = document.getElementById('mc-float'), m = S.profile.mascot, on = S.tab === 'overzicht' && S.plan && !needLogin() && window.NR3D && (!m || m.float !== false);
+    if (!on) { if (el) el.remove(); mcFl.key = null; return; }
+    var t = today(), ann = E.annotate(S.plan, S.acts, t), lv = nkLevel(nkXp(ann, t)), html = mcThumb(mcCfg(), lv.n, 92, { noPed: 1 });
+    mcFl.say = mcSay(ann, t);
+    if (!el) {
+      el = document.createElement('div'); el.id = 'mc-float'; el.setAttribute('role', 'button'); el.tabIndex = 0;
+      el.setAttribute('aria-label', 'Je mascotte. Sleep om te verplaatsen, tik om iets te horen.');
+      var pos = null; try { pos = JSON.parse(localStorage.getItem('sr:mc:pos') || 'null'); } catch (e) { pos = null; }
+      document.body.appendChild(el); mcPlace(el, pos ? pos.x : 0.82, pos ? pos.y : 0.62);
+      var dr = null;
+      el.addEventListener('pointerdown', function (e) { dr = { x: e.clientX, y: e.clientY, l: el.offsetLeft, t: el.offsetTop, moved: false }; el.setPointerCapture(e.pointerId); el.classList.add('grab'); });
+      el.addEventListener('pointermove', function (e) {
+        if (!dr) return; var dx = e.clientX - dr.x, dy = e.clientY - dr.y;
+        if (!dr.moved && Math.abs(dx) + Math.abs(dy) < 6) return; dr.moved = true; mcBubble(el, null);
+        el.style.left = Math.max(0, Math.min(innerWidth - el.offsetWidth, dr.l + dx)) + 'px'; el.style.top = Math.max(56, Math.min(innerHeight - el.offsetHeight - 70, dr.t + dy)) + 'px';
+      });
+      function end() {
+        if (!dr) return; el.classList.remove('grab');
+        if (dr.moved) { try { localStorage.setItem('sr:mc:pos', JSON.stringify({ x: (el.offsetLeft + el.offsetWidth / 2) / innerWidth, y: (el.offsetTop + el.offsetHeight / 2) / innerHeight })); } catch (e) { /* geen opslag */ } }
+        else mcTap(el);
+        dr = null;
+      }
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', function () { dr = null; el.classList.remove('grab'); });
+      el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mcTap(el); } });
+      addEventListener('resize', function () { var f = document.getElementById('mc-float'); if (f) mcPlace(f, (f.offsetLeft + f.offsetWidth / 2) / innerWidth, (f.offsetTop + f.offsetHeight / 2) / innerHeight); });
+    }
+    var k = html.replace(/ src="[^"]*"/, '');
+    if (mcFl.key !== k) { mcFl.key = k; var old = el.querySelector('.mc-bub'); el.innerHTML = html; if (old) el.appendChild(old); }
+  }
+  function mcPlace(el, fx, fy) {
+    var w = 92, h = 92;
+    el.style.left = Math.max(0, Math.min(innerWidth - w, fx * innerWidth - w / 2)) + 'px';
+    el.style.top = Math.max(56, Math.min(innerHeight - h - 70, fy * innerHeight - h / 2)) + 'px';
+  }
+  function mcTap(el) {
+    el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop');
+    var L = mcFl.say; if (!L.length) return;
+    mcBubble(el, L[mcFl.i++ % L.length]);
+  }
+  function mcBubble(el, txt) {
+    var b = el.querySelector('.mc-bub'); clearTimeout(mcBubble._t);
+    if (!txt) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.className = 'mc-bub'; b.setAttribute('role', 'status'); el.appendChild(b); }
+    b.textContent = txt; b.classList.toggle('left', el.offsetLeft > innerWidth / 2); b.classList.toggle('down', el.offsetTop < 200);
+    mcBubble._t = setTimeout(function () { if (b.parentNode) b.remove(); }, 4500);
   }
   /* sla nieuw behaalde items één keer op en geef de namen terug (voor het feestje) */
   function mcNew(ann, t) {
@@ -1642,6 +1704,7 @@
     document.querySelectorAll('.chart').forEach(C.attachTip);
     var drop = $('#drop'); if (drop) wireDrop(drop);
     window.scrollTo(0, y);
+    mcFloat();
     if (window.NR3D) window.NR3D.hydrate();
     partnerSync();
   }
@@ -1748,6 +1811,7 @@
         if (it5) { var m5 = mcData(); m5.opened[ch] = it5.id; if (!m5.eq[it5.slot]) m5.eq[it5.slot] = it5.id; if (m5.seen) m5.seen.push(it5.id); S.mcReveal = it5.id; S.mcSlot = it5.slot; persist({ profile: true }); partnerSync(); confetti(); render(); if (window.NR3D) setTimeout(function () { window.NR3D.play(m5.eq.emote || 'em_winst'); }, 400); }
         break;
       }
+      case 'mc-float': { var m7 = mcData(); m7.float = m7.float === false; persist({ profile: true }); render(); toast(m7.float ? 'Je mascotte staat weer op Vandaag. Sleep hem waar je wilt.' : 'Je mascotte staat niet meer op Vandaag.'); break; }
       case 'mc-lock': { var it6 = window.NRMascot.BY[b.getAttribute('data-v')]; if (it6) toast('🔒 ' + it6.name + ': ' + window.NRMascot.reqText(it6) + '.'); break; }
       case 'pt-read': window.NRPartner.markRead(+b.getAttribute('data-id')); break;
       case 'pt-save': { var pe = (document.querySelector('[data-pt=email]') || {}).value || ''; pe = pe.trim().toLowerCase(); if (pe && !/^\S+@\S+\.\S+$/.test(pe)) { toast('Dat is geen geldig e-mailadres.'); break; } S.profile.partnerEmail = pe; persist({ profile: true }); partnerSync(); toast(pe ? 'Opgeslagen.' : 'Partner losgekoppeld.'); render(); break; }
