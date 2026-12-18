@@ -507,7 +507,7 @@
   function mcCtx(ann, t) {
     var M = window.NRMascot, m = mcData(), lv = nkLevel(nkXp(ann, t)), cur = E.currentWeekIdx(S.plan, t), run = 0, best = 0;
     for (var i = 0; i <= cur && i < ann.weeks.length; i++) {
-      var ws = ann.weeks[i].workouts, full = ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; });
+      var ws = core(ann.weeks[i].workouts), full = ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; });
       if (full) { run++; if (run > best) best = run; } else if (i < cur) run = 0;
     }
     if (best > (m.best || 0)) { m.best = best; persist({ profile: true }); }
@@ -570,7 +570,7 @@
       L.push('Nog ' + left + ' tot ' + u.it.name.toLowerCase() + '!');
     });
     var wk = ann.weeks[E.currentWeekIdx(S.plan, t)];
-    if (wk && wk.workouts.length) { var d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, n = wk.workouts.length; L.push(d >= n ? 'Je week is vol. Wat een topper! 🏆' : 'Nog ' + (n - d) + (n - d === 1 ? ' training' : ' trainingen') + ' deze week. Samen halen we het!'); }
+    if (wk && core(wk.workouts).length) { var d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, n = core(wk.workouts).length; L.push(d >= n ? 'Je week is vol. Wat een topper! 🏆' : 'Nog ' + (n - d) + (n - d === 1 ? ' training' : ' trainingen') + ' deze week. Samen halen we het!'); }
     L.push('Zullen we gaan lopen?' + (nm ? ' Hup ' + nm + '!' : ''), 'Rustig is het nieuwe snel. 🐢', 'Ik ben level ' + c.lv.n + '. Dankzij jou! 💛');
     return L;
   }
@@ -643,7 +643,7 @@
   function nkHash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
   function nkSticker(date) { return STICKERS[nkHash(date + 'nk') % STICKERS.length]; }
   function nkDoneList(ann, t) {
-    var out = []; ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.state === 'done' && w.date <= t) out.push(w); }); });
+    var out = []; ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.state === 'done' && w.date <= t && !w.extra) out.push(w); }); });
     return out;
   }
   /* Spaarpot: stickers en volle weken uit eerdere schema's, zodat XP en het stickerboek blijven optellen
@@ -657,9 +657,10 @@
     if (!b.since && S.plan) b.since = S.plan.created || S.plan.startMon;
     return b;
   }
+  function core(ws) { return ws.filter(function (w) { return !w.extra; }); }
   function nkFullWeeks(ann, t) {
     var cur = E.currentWeekIdx(S.plan, t), n = 0;
-    for (var i = 0; i < cur; i++) { var ws = ann.weeks[i].workouts; if (ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; })) n++; }
+    for (var i = 0; i < cur; i++) { var ws = core(ann.weeks[i].workouts); if (ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; })) n++; }
     return n;
   }
   function nkAllStickers(ann, t) {
@@ -683,7 +684,7 @@
   function nkStreak(ann, cur) {
     var n = 0;
     for (var i = cur - 1; i >= 0; i--) {
-      var ws = ann.weeks[i].workouts; if (!ws.length) break;
+      var ws = core(ann.weeks[i].workouts); if (!ws.length) break;
       if (ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; })) n++; else break;
     }
     return n;
@@ -706,10 +707,10 @@
     return reasons;
   }
   function weekGoalCard(ann, t) {
-    var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk || !wk.workouts.length) return '';
-    var n = wk.workouts.length, d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, left = n - d;
+    var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk || !core(wk.workouts).length) return '';
+    var n = core(wk.workouts).length, d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, left = n - d;
     var streak = nkStreak(ann, cur) + (left === 0 ? 1 : 0), pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0;
-    var dots = wk.workouts.map(function (w, i) { return '<span class="dot' + (i < d ? ' on' : '') + '">✓</span>'; }).join('');
+    var dots = core(wk.workouts).map(function (w, i) { return '<span class="dot' + (i < d ? ' on' : '') + '">✓</span>'; }).join('');
     var msg = left === 0 ? 'Week compleet! 🎉' + (streak > 1 ? ' Dat is ' + streak + ' weken op rij.' : '') : left === 1 ? 'Nog één training en je week is vol.' : 'Nog ' + left + ' trainingen te gaan deze week.';
     return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Deze week</h2>' + (streak ? '<span class="chip">🔥 ' + streak + (streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
       '<div class="dots" aria-label="' + d + ' van ' + n + ' trainingen gedaan">' + dots + '</div><p class="small" style="margin:6px 0 8px"><b>' + msg + '</b></p>' +
@@ -890,6 +891,7 @@
     return { base: base, min: Math.min(base, 3), max: max, nk: nk };
   }
   function kmCtl(w, orig) {
+    if (w.extra) return '';
     if (!(w.type === 'easy' || w.type === 'long') || w.period || w.ramp) return '';
     var L = kmLimits(w), cur = w.km;
     return '<div class="kmrow"><span class="small muted">Afstand</span><button class="btn kmb" data-a="wo-km" data-o="' + orig + '" data-km="' + Math.max(L.min, Math.ceil(cur * 2) / 2 - 0.5) + '" aria-label="Halve kilometer korter"' + (cur <= L.min ? ' disabled' : '') + '>−</button>' +
@@ -921,6 +923,11 @@
     }
     h += '<div class="sec"><div class="sh">Aanpassen</div>';
     h += '<div class="row">';
+    if (w.extra) {
+      h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button><button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="skip">Verwijderen</button></div>';
+      if (days) h += '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar een andere dag zonder training:</div><div class="days">' + days + '</div>';
+      return h + '</div>';
+    }
     if (!w.period) {
       if (w.edited !== 'easy' && w.type !== 'easy') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="easy">Maak rustig</button>';
       if (w.edited !== 'short') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
@@ -975,7 +982,7 @@
   function weekDaysRow(plan, wk, cur) {
     if (wk.idx < cur || wk.kind === 'race') return '';
     var base = plan.spec.days, ov = plan.spec.weekDays && plan.spec.weekDays[wk.idx];
-    var cur7 = ov ? ov.days : (wk.workouts.length ? wk.workouts.map(function (w) { return (E.parseYmd(w.date).getDay() + 6) % 7; }) : base);
+    var cur7 = ov ? ov.days : (core(wk.workouts).length ? core(wk.workouts).map(function (w) { return (E.parseYmd(w.date).getDay() + 6) % 7; }) : base);
     var mon = E.parseYmd(wk.start), t = E.parseYmd(today());
     var h = '<div class="wkdays"><div class="small muted" style="font-weight:600;margin:6px 0">Loopdagen deze week' + (ov ? ' <span class="muted">(aangepast)</span>' : '') + '</div><div class="days">';
     E.DOW.forEach(function (d, i) {
@@ -1097,7 +1104,7 @@
           '<p class="heromet"><b>' + kmS(tw.km) + ' km</b> · ' + esc(TYPE_LABEL[tw.type] || '') + '</p>' + woBody(tw) + '</div>';
       } else {
         var kr = new Date().getHours() >= 17 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4;
-        h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + '</div>';
+        h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
       h += partnerInbox() + weekGoalCard(ann, t) + partnerCard();
@@ -1117,6 +1124,19 @@
   }
 
   /* ---------- Kalender ---------- */
+
+  /* ---------- extra training toevoegen (rustige loop op een rustdag) ---------- */
+  function exChooser(d) {
+    var wk = null; S.plan.weeks.forEach(function (x) { var e = E.ymd(E.addDays(E.parseYmd(x.start), 6)); if (d >= x.start && d <= e) wk = x; });
+    if (!wk) return '';
+    var km = S.exKm || 5, nk = isNikki(), pk = core(wk.workouts).reduce(function (t2, x) { return t2 + x.km; }, 0), nw = (wk.plannedKm || 0) + km, over = pk > 0 && nw > pk * 1.1;
+    var ann = E.annotate(S.plan, S.acts, today()), P = ann.paces;
+    var h = '<div class="ex-pick" role="group" aria-label="Extra training"><b>Extra rustige loop op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'short' })) + '</b>' +
+      '<div class="ex-km">' + [3, 4, 5, 6, 8].map(function (k) { return '<button class="chip' + (k === km ? ' on' : '') + '" data-a="ex-km" data-v="' + k + '" aria-pressed="' + (k === km) + '">' + k + ' km</button>'; }).join('') + '</div>' +
+      '<p class="small muted" style="margin:6px 0 0">Rustig tempo: ' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '/km. Telt mee voor je kilometers en XP, niet voor stickers, kistjes of je streak.</p>';
+    if (over) h += '<p class="small ex-warn">' + (nk ? '🙅‍♂️ Let op Nikki: ' : 'Let op: ') + 'deze week wordt dan ' + kmS(nw) + ' km, ' + Math.round((nw / pk - 1) * 100) + '% meer dan gepland. Meer dan 10% extra verhoogt de kans op een blessure.</p>';
+    return h + '<div class="row" style="margin-top:8px"><button class="btn primary" data-a="ex-ok" data-d="' + d + '">Toevoegen</button><button class="btn" data-a="ex-cancel">Annuleren</button></div></div>';
+  }
   function calWeek(wk, cur, byD, t) {
     var start = E.parseYmd(wk.start), end = E.ymd(E.addDays(start, 6)), isCur = wk.idx === cur, pk = wk.plannedKm || 0, ak = wk.actualKm || 0;
     var pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0;
@@ -1126,7 +1146,7 @@
     for (var i = 0; i < 7; i++) {
       var dd = E.addDays(start, i), d = E.ymd(dd), wos = wk.workouts.filter(function (w) { return w.date === d; }), acts = byD[d] || [];
       var tiles = wos.map(woTile).join('') + acts.map(actTile).join('');
-      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles || '<span class="rest">Rustdag</span>') + '</div></div>';
+      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles || '<span class="rest">Rustdag</span>' + (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' : '')) + '</div></div>' + (S.exAdd === d ? exChooser(d) : '');
     }
     var r = weekDaysRow(S.plan, wk, cur);
     if (r) h += '<details class="wkedit" data-k="wkedit-' + wk.idx + '"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>';
@@ -1402,7 +1422,7 @@
   }
   function partnerShareData(ann, t) {
     var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk) return null;
-    var n = wk.workouts.length, d = wk.workouts.filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, xp = nkXp(ann, t), lv = nkLevel(xp);
+    var n = core(wk.workouts).length, d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, xp = nkXp(ann, t), lv = nkLevel(xp);
     return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)), mc: mcShare(lv.n) };
   }
   function partnerCard() {
@@ -1810,6 +1830,15 @@
         var tt = today(), cc = S.plan ? mcCtx(E.annotate(S.plan, S.acts, tt), tt) : null, ch = cc && cc.chests[0], it5 = ch && window.NRMascot.lootFor(ch, cc.ctx.km, cc.have);
         if (it5) { var m5 = mcData(); m5.opened[ch] = it5.id; if (!m5.eq[it5.slot]) m5.eq[it5.slot] = it5.id; if (m5.seen) m5.seen.push(it5.id); S.mcReveal = it5.id; S.mcSlot = it5.slot; persist({ profile: true }); partnerSync(); confetti(); render(); if (window.NR3D) setTimeout(function () { window.NR3D.play(m5.eq.emote || 'em_winst'); }, 400); }
         break;
+      }
+      case 'ex-open': S.exAdd = b.getAttribute('data-d'); S.exKm = 5; render(); break;
+      case 'ex-cancel': S.exAdd = null; render(); break;
+      case 'ex-km': S.exKm = +b.getAttribute('data-v'); render(); break;
+      case 'ex-ok': {
+        var dx = b.getAttribute('data-d');
+        try { S.plan = E.addExtra(S.plan, dx, S.exKm || 5, today()); } catch (e) { toast(e.message); break; }
+        S.exAdd = null; S.plan.weeks.forEach(function (wk) { if (dx >= wk.start && dx <= E.ymd(E.addDays(E.parseYmd(wk.start), 6))) S.openWk = wk.idx; });
+        persist({ plan: true }); render(); toast('Extra rustige loop van ' + kmS(S.exKm || 5) + ' km toegevoegd. Veel plezier!'); break;
       }
       case 'mc-float': { var m7 = mcData(); m7.float = m7.float === false; persist({ profile: true }); render(); toast(m7.float ? 'Je mascotte staat weer op Vandaag. Sleep hem waar je wilt.' : 'Je mascotte staat niet meer op Vandaag.'); break; }
       case 'mc-lock': { var it6 = window.NRMascot.BY[b.getAttribute('data-v')]; if (it6) toast('🔒 ' + it6.name + ': ' + window.NRMascot.reqText(it6) + '.'); break; }

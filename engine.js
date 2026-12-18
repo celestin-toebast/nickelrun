@@ -359,6 +359,7 @@
         wk.workouts = genWeek(mon, wd, wl, wd.length, kind, phase, vol, p, parity, S, P, G, spec, trainPace, v0, wi, lts[wi], !!(ov && ov.days && ov.days.length >= 2) || !!spec.forceDays);
       }
       wk.workouts = applyAdjust(wk.workouts, spec, S, P);
+      addExtras(wk, mon, spec, S, P);
       wk.workouts.forEach(function (w) {
         w.km = Math.round(stepsKm(w.steps, (P.easySlow + P.easyFast) / 2) * 10) / 10;
         w.desc = describe(w.steps);
@@ -524,6 +525,24 @@
     });
     return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
+  /* extra trainingen die je zelf toevoegt (spec.extras: datum → km): altijd een rustige loop, alleen op een dag zonder training */
+  function addExtras(wk, mon, spec, S, P) {
+    var ex = spec.extras || {}, end = ymd(addDays(mon, 6));
+    Object.keys(ex).forEach(function (d) {
+      if (d < ymd(mon) || d > end || wk.workouts.some(function (w) { return w.date === d; })) return;
+      var p = periodFor(spec, d); if (p && p.mode === 'rust') return;
+      var w = easyRun(S, P, Math.max(2, Math.min(15, +ex[d].km || 5)), false);
+      wk.workouts.push(Object.assign(w, { title: 'Extra rustige loop', date: d, dow: (parseYmd(d).getDay() + 6) % 7, id: 'x' + d, extra: true, orig: d }));
+    });
+    wk.workouts.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  function addExtra(plan, date, km, todayStr) {
+    if (date < todayStr) throw new Error('Een extra training kan alleen vandaag of later.');
+    var taken = false; plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === date) taken = true; }); });
+    if (taken) throw new Error('Op die dag staat al een training.');
+    var spec = cloneSpec(plan); spec.extras = spec.extras || {}; spec.extras[date] = { km: Math.max(2, Math.min(15, Math.round(km * 2) / 2)) };
+    return rebuild(plan, spec, todayStr);
+  }
   /* Bouwt alle weken vanaf de huidige opnieuw op met een gewijzigde spec. Voorbije dagen blijven zoals ze waren. */
   function rebuild(plan, spec, todayStr) {
     var today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
@@ -555,6 +574,14 @@
      Verplaatsen naar een dag waar al een training staat, wisselt de twee om. */
   function editWorkout(plan, orig, act, to, todayStr) {
     var spec = cloneSpec(plan); spec.edits = spec.edits || {};
+    if (spec.extras && spec.extras[orig]) {
+      if (act === 'move' && to) {
+        if (plan.weeks.some(function (wk) { return wk.workouts.some(function (w) { return w.date === to; }); })) throw new Error('Op die dag staat al een training.');
+        spec.extras[to] = spec.extras[orig];
+      } else if (act === 'short') { spec.extras[orig] = { km: Math.max(2, Math.round(spec.extras[orig].km * 0.67 * 2) / 2) }; return rebuild(plan, spec, todayStr); }
+      delete spec.extras[orig];
+      return rebuild(plan, spec, todayStr);
+    }
     if (!act) { delete spec.edits[orig]; if (spec.kmEdits) delete spec.kmEdits[orig]; return rebuild(plan, spec, todayStr); }
     if (act === 'move') {
       var all = []; plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
@@ -887,7 +914,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, editKm: editKm, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
