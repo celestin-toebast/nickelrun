@@ -403,15 +403,17 @@
       qWork[d] = q; qKm += km;
     });
     var MINK = minKm(spec), LMIN = Math.max(4, MINK);
-    var longKm = longTarget ? Math.min(G.longCap, Math.max(LMIN, Math.min(longTarget, V * (n <= 3 ? 0.55 : 0.5)))) : Math.min(G.longCap, Math.max(LMIN, V * (G.longFrac + (n <= 3 ? 0.05 : 0))));
+    var lFrac = n <= 3 ? 0.55 : 0.5, longKm = longTarget ? Math.min(G.longCap, Math.max(LMIN, Math.min(longTarget, Math.max(V * lFrac, spec.startLong || 0)))) : Math.min(G.longCap, Math.max(LMIN, V * (G.longFrac + (n <= 3 ? 0.05 : 0))));
     longKm = longKm >= 15 ? Math.round(longKm) : roundHalf(longKm);
     var easyDays = days.filter(function (d) { return roles[d] === 'E'; });
     var rem = V - longKm - qKm;
+    /* de lange loop is langer dan het weekvolume normaal toelaat, omdat je die afstand nu al loopt: de andere loopjes niet laten wegvallen */
+    if (!force && spec.startLong && longKm > V * 0.45 && rem < MINK * easyDays.length) { V = longKm + qKm + MINK * easyDays.length; rem = V - longKm - qKm; }
     if (force && rem < MINK * easyDays.length) {
       longKm = roundHalf(Math.max(LMIN, V * 0.35, longKm - (MINK * easyDays.length - rem)));
       rem = V - longKm - qKm;
     }
-    var keepN = force ? easyDays.length : Math.max(0, Math.min(easyDays.length, Math.floor(rem / MINK)));
+    var keepN = force ? easyDays.length : Math.max(0, Math.min(easyDays.length, Math.floor(rem / MINK + 1e-6)));
     var dropped = {};
     easyDays.slice(keepN).forEach(function (d) { dropped[d] = true; });
     easyDays = easyDays.slice(0, keepN);
@@ -543,6 +545,8 @@
     var spec = cloneSpec(plan); spec.extras = spec.extras || {}; spec.extras[date] = { km: Math.max(2, Math.min(15, Math.round(km * 2) / 2)) };
     return rebuild(plan, spec, todayStr);
   }
+  /* een gemiste training die je naar vandaag of later hebt verplaatst (inhalen) */
+  function movedOn(spec, w, todayStr) { var ed = spec.edits && spec.edits[w.orig || w.date]; return !!(ed && ed.act === 'move' && ed.to >= todayStr && ed.to !== w.date); }
   /* Bouwt alle weken vanaf de huidige opnieuw op met een gewijzigde spec. Voorbije dagen blijven zoals ze waren. */
   function rebuild(plan, spec, todayStr) {
     var today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
@@ -551,7 +555,7 @@
     out.weeks = plan.weeks.map(function (old, idx) {
       if (idx < cur) return old;
       var nw = fresh.weeks[idx]; if (!nw) return old;
-      var keep = idx === cur ? old.workouts.filter(function (w) { return parseYmd(w.date) < today; }) : [];
+      var keep = idx === cur ? old.workouts.filter(function (w) { return parseYmd(w.date) < today && !movedOn(spec, w, todayStr); }) : [];
       var add = nw.workouts.filter(function (w) { return idx !== cur || parseYmd(w.date) >= today; });
       var all = keep.concat(add);
       return Object.assign({}, nw, { workouts: all, plannedKm: Math.round(all.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10 });
@@ -584,6 +588,7 @@
     }
     if (!act) { delete spec.edits[orig]; if (spec.kmEdits) delete spec.kmEdits[orig]; return rebuild(plan, spec, todayStr); }
     if (act === 'move') {
+      if (to < todayStr) throw new Error('Verplaatsen kan alleen naar vandaag of later.');
       var all = []; plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
       var me = all.find(function (w) { return (w.orig || w.date) === orig; });
       var other = all.find(function (w) { return w.date === to && w.type !== 'race'; });
@@ -763,7 +768,7 @@
     fresh.weeks = fresh.weeks.map(function (wk, idx) {
       if (idx < cur) return plan.weeks[idx];
       if (idx === cur) {
-        var keep = plan.weeks[idx].workouts.filter(function (w) { return parseYmd(w.date) < today; });
+        var keep = plan.weeks[idx].workouts.filter(function (w) { return parseYmd(w.date) < today && !movedOn(spec, w, todayStr); });
         var newer = wk.workouts.filter(function (w) { return parseYmd(w.date) >= today; });
         var all = keep.concat(newer);
         return Object.assign({}, wk, { workouts: all, plannedKm: Math.round(all.reduce(function (t, w) { return t + w.km; }, 0) * 10) / 10 });

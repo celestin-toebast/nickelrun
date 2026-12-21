@@ -234,10 +234,28 @@
 
   /* ---------- schema maken / bijstellen ---------- */
   function autoStartVol() { return Math.round(E.recentAvgKm(S.acts, today(), 4) * 10) / 10; }
-  function autoStartLong() {
-    var from = E.addDays(E.parseYmd(today()), -42).getTime() / 1000, m = 0;
-    S.acts.forEach(function (x) { if (x.sport === 'run' && x.start >= from && x.dist > m) m = x.dist; });
-    return Math.round(m / 1000 * 0.8 * 2) / 2;
+  /* langste loop van de afgelopen 6 weken; het gemiddelde van de twee langste, zodat één uitschieter niet telt */
+  function recentLong() {
+    var from = E.addDays(E.parseYmd(today()), -42).getTime() / 1000, d = [];
+    S.acts.forEach(function (x) { if (x.sport === 'run' && x.start >= from) d.push(x.dist / 1000); });
+    d.sort(function (a, b) { return b - a; });
+    return d.length ? Math.round((d.length > 1 ? (d[0] + d[1]) / 2 : d[0]) * 2) / 2 : 0;
+  }
+  function autoStartLong() { return recentLong(); }
+  /* zelf kiezen waar de lange duurloop begint; daarna bouwt hij gewoon op naar de top */
+  function longCard() {
+    if (!S.plan) return '';
+    var G = E.GOALS[S.plan.spec.goal]; if (!G) return '';
+    var sp0 = S.plan.spec, cur = Math.round(Math.max(4, sp0.minKm || 0, sp0.startLong || Math.max(sp0.startVol || 0, 8) * 0.35) * 2) / 2, rl = recentLong(), nk = isNikki(), v = S.lgV != null ? S.lgV : cur;
+    var max = Math.min(G.longPeak, Math.max(cur, rl + (nk ? 1 : 2))), min = 4, t = today(), nxt = null;
+    S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (!nxt && w.type === 'long' && w.date >= t) nxt = w; }); });
+    var h = '<details class="card lgcard" data-k="lgcard"' + (S.lgV != null ? ' open' : '') + '><summary><b>Lange duurloop te kort?</b> <span class="small muted">Nu begint hij bij ' + kmS(cur) + ' km' + (nxt ? ', de volgende is ' + kmS(nxt.km) + ' km' : '') + '</span></summary>' +
+      '<p class="small muted">Het schema bouwt op vanaf dit startpunt naar ' + kmS(G.longPeak) + ' km. ' + (rl ? 'Je twee langste loopjes van de afgelopen 6 weken waren gemiddeld <b>' + kmS(rl) + ' km</b>.' : 'Er zijn nog geen loopjes van de afgelopen 6 weken.') + '</p>' +
+      '<div class="kmrow"><span class="small muted">Start bij</span><button class="btn kmb" data-a="lg-v" data-v="' + Math.max(min, v - 0.5) + '"' + (v <= min ? ' disabled' : '') + ' aria-label="Halve kilometer korter">−</button><b class="kmv">' + kmS(v) + ' km</b><button class="btn kmb" data-a="lg-v" data-v="' + Math.min(max, v + 0.5) + '"' + (v >= max ? ' disabled' : '') + ' aria-label="Halve kilometer langer">+</button><span class="small muted">' + (nk ? 'Célestin staat tot ' : 'verstandig tot ') + kmS(max) + ' km</span></div>' +
+      (rl && Math.abs(rl - v) >= 0.5 && rl <= max ? '<button class="chip" data-a="lg-v" data-v="' + rl + '">Gebruik ' + kmS(rl) + ' km (wat je nu loopt)</button>' : '') +
+      '<div class="row" style="margin-top:10px"><button class="btn primary" data-a="lg-save"' + (v === cur ? ' disabled' : '') + '>Schema aanpassen</button></div>' +
+      '<p class="small muted" style="margin:8px 0 0">Alleen trainingen vanaf vandaag veranderen. Tot ' + kmS(max) + ' km, want langer dan wat je nu loopt in één keer is de snelste weg naar een blessure.</p></details>';
+    return h;
   }
   var CAL = { state: '', msg: '' };
   function calTime() { return (S.profile && S.profile.calTime) || ''; }
@@ -912,9 +930,23 @@
     S.keepOpen = { from: 'wo-' + w.date, to: 'wo-' + w.date };
     persist({ plan: true }); render();
   }
+  function canCatchUp(w, t) { return w.state === 'missed' && w.type !== 'race' && E.ymd(E.mondayOf(E.parseYmd(w.date))) === E.ymd(E.mondayOf(E.parseYmd(t))); }
+  function freeDays(w, t) {
+    var mon = E.mondayOf(E.parseYmd(w.date)), out = [], taken = {};
+    S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (x) { if (x !== w && (x.orig || x.date) !== (w.orig || w.date)) taken[x.date] = x.type; }); });
+    for (var i = 0; i < 7; i++) { var dd = E.ymd(E.addDays(mon, i)); if (dd >= t && dd !== w.date) out.push({ d: dd, i: i, taken: taken[dd] }); }
+    return out;
+  }
   function editCtl(w) {
+    var t = today();
+    if (canCatchUp(w, t)) {
+      var fd = freeDays(w, t).filter(function (x) { return !x.taken; });
+      if (!fd.length) return '';
+      return '<div class="sec"><div class="sh">Gemist? Haal hem in</div><div class="small muted" style="margin:0 0 6px">Op een vrije dag later deze week:</div><div class="days">' +
+        fd.map(function (x) { return '<button type="button" data-a="wo-edit" data-o="' + (w.orig || w.date) + '" data-x="move" data-to="' + x.d + '">' + esc(x.d === t ? 'Vandaag' : E.DOW[x.i] + ' ' + E.parseYmd(x.d).getDate()) + '</button>'; }).join('') + '</div></div>';
+    }
     if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return '';
-    var orig = w.orig || w.date, t = today(), mon = E.mondayOf(E.parseYmd(w.date)), h = '';
+    var orig = w.orig || w.date, mon = E.mondayOf(E.parseYmd(w.date)), h = '';
     var days = '';
     for (var i = 0; i < 7; i++) {
       var dd = E.ymd(E.addDays(mon, i));
@@ -946,6 +978,7 @@
     persist({ plan: true }); render();
     if (quiet) { document.querySelectorAll('#view details.tl[data-k="wo-' + d + '"],#view details.tl[data-k="wo-' + orig + '"]').forEach(function (x) { x.open = false; }); }
     else if (act === 'move') { var mv = document.querySelector('#view details[data-k="wo-' + d + '"]'); if (mv) mv.scrollIntoView({ block: 'center' }); }
+    if (act === 'move') S.exAdd = null;
     toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen.' }[act] || 'Training staat weer zoals in het schema.');
   }
 
@@ -1130,8 +1163,10 @@
     var wk = null; S.plan.weeks.forEach(function (x) { var e = E.ymd(E.addDays(E.parseYmd(x.start), 6)); if (d >= x.start && d <= e) wk = x; });
     if (!wk) return '';
     var km = S.exKm || 5, nk = isNikki(), pk = core(wk.workouts).reduce(function (t2, x) { return t2 + x.km; }, 0), nw = (wk.plannedKm || 0) + km, over = pk > 0 && nw > pk * 1.1;
-    var ann = E.annotate(S.plan, S.acts, today()), P = ann.paces;
-    var h = '<div class="ex-pick" role="group" aria-label="Extra training"><b>Extra rustige loop op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'short' })) + '</b>' +
+    var ann = E.annotate(S.plan, S.acts, today()), P = ann.paces, aw = ann.weeks[wk.idx], tt = today();
+    var miss = aw ? aw.workouts.filter(function (w) { return canCatchUp(w, tt) && w.date < d; }) : [];
+    var h0 = miss.length ? '<div class="ex-catch"><b>Liever je gemiste training inhalen?</b>' + miss.map(function (w) { return '<button class="btn primary" data-a="wo-edit" data-o="' + (w.orig || w.date) + '" data-x="move" data-to="' + d + '">' + esc(w.title) + ' (' + kmS(w.km) + ' km, ' + esc(fmtD(w.date, { weekday: 'long' })) + ') hier inhalen</button>'; }).join('') + '<p class="small muted" style="margin:6px 0 0">Dat telt gewoon als je schematraining, met sticker en streak. Of voeg hieronder een extra loop toe.</p></div>' : '';
+    var h = '<div class="ex-pick" role="group" aria-label="Extra training">' + h0 + '<b>Extra rustige loop op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'short' })) + '</b>' +
       '<div class="ex-km">' + [3, 4, 5, 6, 8].map(function (k) { return '<button class="chip' + (k === km ? ' on' : '') + '" data-a="ex-km" data-v="' + k + '" aria-pressed="' + (k === km) + '">' + k + ' km</button>'; }).join('') + '</div>' +
       '<p class="small muted" style="margin:6px 0 0">Rustig tempo: ' + E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow) + '/km. Telt mee voor je kilometers en XP, niet voor stickers, kistjes of je streak.</p>';
     if (over) h += '<p class="small ex-warn">' + (nk ? '🙅‍♂️ Let op Nikki: ' : 'Let op: ') + 'deze week wordt dan ' + kmS(nw) + ' km, ' + Math.round((nw / pk - 1) * 100) + '% meer dan gepland. Meer dan 10% extra verhoogt de kans op een blessure.</p>';
@@ -1171,6 +1206,7 @@
     if (past.length) h += '<details class="pastwk" data-k="pastwk"' + (S.openWk != null && S.openWk < cur ? ' open' : '') + '><summary>Eerdere weken (' + past.length + ')</summary>' + past.map(function (wk) { return calWeek(wk, cur, byD, t); }).join('') + '</details>';
     rest.forEach(function (wk) { h += calWeek(wk, cur, byD, t); });
     if (!pr) h += periodCard();
+    h += longCard();
     h += '<div class="row" style="margin-top:14px"><button class="btn" data-a="goto-beheer">Versturen, exporteren of nieuw schema →</button></div>';
     return h;
   }
@@ -1830,6 +1866,16 @@
         var tt = today(), cc = S.plan ? mcCtx(E.annotate(S.plan, S.acts, tt), tt) : null, ch = cc && cc.chests[0], it5 = ch && window.NRMascot.lootFor(ch, cc.ctx.km, cc.have);
         if (it5) { var m5 = mcData(); m5.opened[ch] = it5.id; if (!m5.eq[it5.slot]) m5.eq[it5.slot] = it5.id; if (m5.seen) m5.seen.push(it5.id); S.mcReveal = it5.id; S.mcSlot = it5.slot; persist({ profile: true }); partnerSync(); confetti(); render(); if (window.NR3D) setTimeout(function () { window.NR3D.play(m5.eq.emote || 'em_winst'); }, 400); }
         break;
+      }
+      case 'lg-v': S.lgV = +b.getAttribute('data-v'); render(); break;
+      case 'lg-save': {
+        var sp9 = JSON.parse(JSON.stringify(S.plan.spec)), v9 = S.lgV;
+        if (v9 == null) break;
+        sp9.startLong = v9;
+        try { S.plan = E.rebuild(S.plan, sp9, today()); } catch (e) { toast(e.message); break; }
+        S.lgV = null; persist({ plan: true }); render();
+        var nx9 = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (!nx9 && w.type === 'long' && w.date >= today()) nx9 = w; }); });
+        toast('Lange duurloop begint nu bij ' + kmS(v9) + ' km.' + (nx9 ? ' Je volgende is ' + kmS(nx9.km) + ' km.' : '')); break;
       }
       case 'ex-open': S.exAdd = b.getAttribute('data-d'); S.exKm = 5; render(); break;
       case 'ex-cancel': S.exAdd = null; render(); break;
