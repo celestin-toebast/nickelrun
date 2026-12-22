@@ -265,7 +265,7 @@
     var G = window.LCGcal; if (!G || S.demo || !G.configured() || !G.wanted()) return Promise.resolve();
     if (!S.plan) { return Promise.resolve(); }
     CAL.state = 'bezig'; CAL.msg = ''; if (S.tab === 'instellingen') render();
-    return G.sync(S.plan, today(), { interactive: !!interactive, time: calTime() }).then(function (c) {
+    return G.sync(S.plan, today(), { interactive: !!interactive, time: calTime(), rides: bkPlanned() }).then(function (c) {
       if (!c) return;
       CAL.state = 'ok'; CAL.msg = 'Agenda bijgewerkt: ' + c.created + ' nieuw, ' + c.updated + ' gewijzigd, ' + c.deleted + ' verwijderd.';
       if (interactive || c.created + c.updated + c.deleted > 0) toast(CAL.msg);
@@ -294,7 +294,7 @@
     if (!I.configured()) { if (interactive) { S.tab = 'instellingen'; render(); toast('Vul eerst je Intervals.icu-API-sleutel in.'); } return Promise.resolve(); }
     if (!interactive && !I.wanted()) return Promise.resolve();
     ICU.state = 'bezig'; ICU.msg = ''; if (S.tab === 'instellingen') render();
-    return I.sync(S.plan, today()).then(function (c) {
+    return I.sync(S.plan, today(), bkPlanned()).then(function (c) {
       if (!c) return;
       ICU.state = 'ok'; ICU.msg = (c.changed ? c.changed + ' trainingen (opnieuw) naar Intervals.icu gestuurd' : 'Intervals.icu was al bij') + (c.deleted ? ', ' + c.deleted + ' oude weggehaald' : '') + '. De komende week gaat door naar Garmin.' +
         (c.threshold && c.threshold.set ? ' Drempeltempo ingesteld in Intervals.icu, zodat de tempodoelen op je horloge komen.' : c.threshold && c.threshold.missing ? ' Let op: geen sportinstellingen voor Hardlopen gevonden in Intervals.icu; stel daar een drempeltempo in, anders komen er geen tempodoelen op je horloge.' : '');
@@ -1266,22 +1266,36 @@
       '<div class="small" style="margin:12px 0 0"><b>Hoeveel per week?</b></div><div class="ex-km">' + [45, 60, 90, 120, 150, 180, 240].map(function (m) { return '<button type="button" class="chip' + (m === f.mins ? ' on' : '') + '" data-a="bk-min" data-v="' + m + '" aria-pressed="' + (m === f.mins) + '">' + bkMin(m) + '</button>'; }).join('') + '</div>' +
       '<div class="small" style="margin:12px 0 0"><b>Fietstrainer voor binnen (Zwift)?</b></div><div class="ex-km">' + [[1, 'Ja'], [0, 'Nee']].map(function (x) { return '<button type="button" class="chip' + (!!x[0] === f.trainer ? ' on' : '') + '" data-a="bk-tr" data-v="' + x[0] + '" aria-pressed="' + (!!x[0] === f.trainer) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:12px"><button class="btn primary" data-a="bk-save">' + (on ? 'Opslaan' : 'Fietsen aanzetten') + '</button>' + (on ? '<button class="btn" data-a="bk-off">Uitzetten</button>' : '') + '</div>' +
-      '<p class="small muted" style="margin:10px 0 0">Drie weken wordt het iets langer, daarna volgt een rustige week. Bij 2 ritten zit er soms één met zwaardere blokken in, maar nooit vlak voor of na een zware loop. ' + (I && I.configured() ? 'Gereden ritten komen vanzelf uit Intervals.icu. Rijd je op Zwift, koppel Zwift dan rechtstreeks in de instellingen van Intervals.icu; via Garmin komen Zwift-ritten niet door.' : 'Gereden ritten zie je als je Intervals.icu koppelt bij Meer.') + '</p>';
+      '<p class="small muted" style="margin:10px 0 0">Drie weken wordt het iets langer, daarna volgt een rustige week. Bij 2 ritten zit er soms één met zwaardere blokken in, maar nooit vlak voor of na een zware loop. ' + (I && I.configured() ? 'Gereden ritten komen vanzelf uit Intervals.icu. Rijd je op Zwift, koppel Zwift dan rechtstreeks in de instellingen van Intervals.icu; via Garmin komen Zwift-ritten niet door. Staat het versturen naar Intervals.icu aan, dan gaan geplande ritten ook mee: buiten op hartslag naar Garmin, binnen op vermogen naar Zwift. Zwift rekent met je FTP, dus zet die daar goed.' : 'Gereden ritten zie je als je Intervals.icu koppelt bij Meer.') + '</p>';
     return h + '</details>';
   }
+  /* alle geplande ritten vanaf vandaag, voor Intervals.icu en Google Agenda */
+  function bkPlanned() {
+    if (!bkOn()) return [];
+    var t = today(), out = [], mh = maxHr();
+    S.plan.weeks.forEach(function (wk) { if (E.ymd(E.addDays(E.parseYmd(wk.start), 6)) >= t) out = out.concat(bkWeek(wk.start, t)); });
+    return out.filter(function (r) { return !r.skip && !r.past && !r.done; }).map(function (r) {
+      function z(hard) { var x = B.hr(mh, hard); return x ? ' (hartslag ' + x[0] + '–' + x[1] + ')' : ''; }
+      var desc = r.steps.map(function (s) { return s.k === 'rep' ? s.n + '× ' + s.on + ' min stevig' + z(true) + ', met ' + s.off + ' min rustig ertussen' : (s.k === 'warm' ? 'Inrijden ' : s.k === 'cool' ? 'Uitrijden ' : '') + bkMin(s.m) + ' rustig' + z(false); }).join('\n');
+      return { id: r.id.replace('#', '-'), date: r.date, type: r.inn ? 'VirtualRide' : 'Ride', name: r.title, len: bkMin(r.mins) + (r.inn ? ' (binnen)' : ''), text: B.icuText(r), desc: desc };
+    });
+  }
+  /* even wachten, zodat een paar tikken achter elkaar in één keer doorgaan */
+  function bkPush() { clearTimeout(bkPush._t); bkPush._t = setTimeout(function () { calSync(false); icuSync(false); }, 1500); }
   function bkSave() {
     var f = bkForm(), c = S.profile.bike = Object.assign({ rides: [] }, bk() || {}), nieuw = !c.on; if (!f.days.length) { toast('Kies minstens één dag.'); return; }
     if (nieuw || c.mins !== f.mins || String(c.days) !== String(f.days)) { c.edits = {}; if (nieuw || !c.from) c.from = today(); }
     c.on = true; c.days = f.days.slice().sort(function (a, b) { return a - b; }); c.mins = f.mins; c.trainer = f.trainer; S.bkF = null;
     persist({ profile: true }); render(); toast(nieuw ? 'Fietsen staat aan. Je ritten staan in de kalender.' : 'Je fietsritten zijn aangepast.');
     if (nieuw) icuImport(false);
+    bkPush();
   }
   function bkEdit(id, x, to) {
     var c = bk(); if (!c) return; c.edits = c.edits || {}; var e = c.edits[id] = c.edits[id] || {};
     if (x === 'to') e.to = to; else e[x] = !e[x];
     // oude aanpassingen opruimen
     var oud = E.ymd(E.addDays(E.parseYmd(today()), -21)); Object.keys(c.edits).forEach(function (k) { if (k.slice(0, 10) < oud) delete c.edits[k]; });
-    persist({ profile: true }); render(); toast(x === 'to' ? 'Rit verplaatst.' : x === 'skip' ? (e.skip ? 'Rit overgeslagen.' : 'Rit staat er weer.') : e.inn ? 'Deze rit doe je binnen.' : 'Deze rit doe je buiten.');
+    persist({ profile: true }); bkPush(); render(); toast(x === 'to' ? 'Rit verplaatst.' : x === 'skip' ? (e.skip ? 'Rit overgeslagen.' : 'Rit staat er weer.') : e.inn ? 'Deze rit doe je binnen.' : 'Deze rit doe je buiten.');
   }
   function bkAdd(list) {
     var c = bk(); if (!c || !c.on) return 0;
@@ -2070,7 +2084,7 @@
       case 'bk-min': bkForm().mins = +b.getAttribute('data-v'); render(); break;
       case 'bk-tr': bkForm().trainer = b.getAttribute('data-v') === '1'; render(); break;
       case 'bk-save': bkSave(); break;
-      case 'bk-off': S.profile.bike.on = false; S.bkF = null; persist({ profile: true }); render(); toast('Fietsen staat uit. Je gereden ritten blijven bewaard.'); break;
+      case 'bk-off': S.profile.bike.on = false; S.bkF = null; persist({ profile: true }); bkPush(); render(); toast('Fietsen staat uit. Je gereden ritten blijven bewaard.'); break;
       case 'bk-ed': bkEdit(b.getAttribute('data-i'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
       case 'wx-vrij': try { localStorage.setItem('sr:wxvrij', wxVrij(today()) ? '' : today()); } catch (e2) { /* geen opslag */ } wxPaint(); break;
       case 'ex-open': S.exAdd = b.getAttribute('data-d'); S.exKm = 5; render(); break;

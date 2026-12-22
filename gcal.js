@@ -79,6 +79,12 @@
     ev.extendedProperties = { private: { sr: '1', h: sig } };
     return ev;
   }
+  /* fietsrit: hele dag, want het beste moment hangt van het weer af */
+  function rideEvent(x) {
+    var ev = { id: 'sr' + hash('bike|' + x.id).replace(/[^a-v0-9]/g, 'a') + 'aaa', summary: '🚴 ' + x.name + ' · ' + x.len, description: x.desc, transparency: 'transparent', start: { date: x.date }, end: { date: nextDay(x.date) } };
+    ev.extendedProperties = { private: { sr: '1', h: hash(JSON.stringify([ev.summary, ev.description, ev.start, ev.end])) } };
+    return ev;
+  }
   function listMine(calId, fromYmd) {
     var out = [];
     function page(tok) {
@@ -118,6 +124,7 @@
     return getToken(!!opts.interactive).then(function (t) { return ensureCalendar(); }).then(function (calId) {
       var evs = [];
       plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date >= todayYmd) evs.push(toEvent(plan, w, opts)); }); });
+      (opts.rides || []).forEach(function (x) { evs.push(rideEvent(x)); });
       return listMine(calId, todayYmd).then(function (mine) {
         var byId = {}; mine.forEach(function (e) { byId[e.id] = e; });
         var keep = {}; evs.forEach(function (e) { keep[e.id] = 1; });

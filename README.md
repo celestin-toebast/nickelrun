@@ -39,7 +39,7 @@ Op de dag van een training staat op Vandaag het beste uur om te lopen (weer van 
 Van donderdag tot en met zaterdag vergelijkt de app voor de lange duurloop zaterdag en zondag, over de hele duur van de loop. Is de andere dag duidelijk droger, dan kun je hem met één knop verplaatsen of wisselen; vanzelf verschuift er niets.
 
 ## Fietsen
-Kalender → onderaan *Fietsen*: 1 of 2 ritten per week naast het loopschema, op tijd en hartslag. Drie weken iets langer, dan een rustige week. Zwaardere blokken alleen bij 2 ritten per week en nooit vlak voor of na een zware loop. Per rit: verplaatsen, overslaan of binnen (Zwift). Op Vandaag staat of je beter buiten of binnen fietst (regen, wind, gladheid, daglicht). Gereden ritten komen uit Intervals.icu of uit een `.fit`/`.tcx`-bestand. Alles staat in `profile.bike`, los van het loopschema.
+Kalender → onderaan *Fietsen*: 1 of 2 ritten per week naast het loopschema, op tijd en hartslag. Drie weken iets langer, dan een rustige week. Zwaardere blokken alleen bij 2 ritten per week en nooit vlak voor of na een zware loop. Per rit: verplaatsen, overslaan of binnen (Zwift). Op Vandaag staat of je beter buiten of binnen fietst (regen, wind, gladheid, daglicht). Gereden ritten komen uit Intervals.icu of uit een `.fit`/`.tcx`-bestand. Geplande ritten gaan mee naar Intervals.icu (kenmerk `sr-bike-`; buiten `Ride` op hartslag, binnen `VirtualRide` op % FTP voor Zwift) en als hele dag naar Google Agenda. Alles staat in `profile.bike`, los van het loopschema.
 
 ## Analyse en score
 Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema → training → Analyse, en op Overzicht de laatste training):

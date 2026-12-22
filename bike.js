@@ -40,6 +40,16 @@
   }
   function hr(maxHr, hard) { return maxHr ? [Math.round(maxHr * (hard ? 0.82 : 0.62)), Math.round(maxHr * (hard ? 0.88 : 0.74))] : null; }
 
+  /* Rit als Intervals.icu-tekst. Buiten op hartslag (% van max); binnen op vermogen (% van FTP),
+     want Zwift kent geen hartslagdoelen en de fietstrainer meet zelf vermogen. */
+  function icuText(r) {
+    var z = r.inn ? { easy: '60%', hard: '92%', off: '50%' } : { easy: '62-74% HR', hard: '82-88% HR', off: '62-74% HR' };
+    return r.steps.map(function (s) {
+      if (s.k === 'rep') return s.n + 'x\n- ' + s.on + 'm ' + z.hard + '\n- ' + s.off + 'm ' + z.off;
+      return (s.k === 'warm' ? 'Warmup\n' : s.k === 'cool' ? 'Cooldown\n' : '') + '- ' + s.m + 'm ' + z.easy;
+    }).join('\n\n');
+  }
+
   /* ritten: { id, start (sec), dur, dist, hr, v (binnen), n }. Nieuwe toevoegen; dezelfde rit van twee apparaten telt één keer. */
   function merge(old, add) {
     var list = (old || []).slice(), added = 0;
@@ -85,6 +95,6 @@
     return best;
   }
 
-  var api = { week: week, hr: hr, merge: merge, onDay: onDay, minsIn: minsIn, load: load, buiten: buiten, isHard: isHard };
+  var api = { week: week, hr: hr, icuText: icuText, merge: merge, onDay: onDay, minsIn: minsIn, load: load, buiten: buiten, isHard: isHard };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCBike = api;
 })(typeof window !== 'undefined' ? window : globalThis);

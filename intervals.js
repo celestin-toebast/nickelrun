@@ -89,18 +89,23 @@
   /* Wat we eerder stuurden (per training een vingerafdruk), om alleen gewijzigde trainingen opnieuw te maken. */
   var K_SENT = 'sr:icu:sent';
   function sentMap() { try { return JSON.parse(ls(K_SENT) || '{}') || {}; } catch (e) { return {}; } }
-  function fp(e) { var s = e.start_date_local + '|' + e.name + '|' + e.description, h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); }
+  function fp(e) { var s = (e.type === 'Run' ? '' : e.type + '|') + e.start_date_local + '|' + e.name + '|' + e.description, h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); }
 
   /* Zet alle trainingen vanaf vandaag in Intervals.icu en haalt eerder door NickelRun geplaatste trainingen
      weg die niet meer in het schema staan. Een gewijzigde training wordt verwijderd en opnieuw gemaakt:
      alleen dan stuurt Intervals.icu hem opnieuw naar Garmin (bijwerken op dezelfde plek doet dat niet). */
-  function sync(plan, todayYmd) {
+  /* extra: geplande fietsritten { id, date, type, name, text }, met een eigen kenmerk naast de looptrainingen */
+  function sync(plan, todayYmd, extra) {
     if (!plan) return Promise.reject(new Error('Geen schema'));
     if (!configured()) return Promise.reject(new Error('Geen API-sleutel ingesteld'));
     if (busy) return Promise.resolve(null);
     busy = true;
     var evs = [], last = todayYmd, thr = null;
     plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date >= todayYmd && w.steps && w.steps.length) { evs.push(toEvent(plan, w)); if (w.date > last) last = w.date; } }); });
+    (extra || []).forEach(function (x) {
+      evs.push({ category: 'WORKOUT', type: x.type, start_date_local: x.date + 'T00:00:00', name: x.name, description: x.text, external_id: PREFIX + 'bike-' + x.id });
+      if (x.date > last) last = x.date;
+    });
     var keep = {}; evs.forEach(function (e) { keep[e.external_id] = 1; });
     var sent = sentMap(), fresh = [], del = [], stale = 0;
     return ensureThreshold(plan).then(function (t) {
