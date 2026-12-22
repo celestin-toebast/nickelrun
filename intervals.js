@@ -148,6 +148,16 @@
       return r.body.filter(function (a) { return a && RUN_TYPES[a.type] && a.distance > 0 && (a.moving_time || a.elapsed_time) > 0; });
     });
   }
+  var RIDE_TYPES = { Ride: 1, VirtualRide: 1, GravelRide: 1, MountainBikeRide: 1, EBikeRide: 1, TrackRide: 1 };
+  /* gereden fietsritten, in de korte vorm van bike.js */
+  function listRides(oldest, newest) {
+    return call('GET', '/activities?oldest=' + oldest + '&newest=' + newest).then(function (r) {
+      if (r.status !== 200 || !Array.isArray(r.body)) throw new Error('Ritten ophalen mislukt (' + r.status + ')');
+      return r.body.filter(function (a) { return a && RIDE_TYPES[a.type] && (a.moving_time || a.elapsed_time) > 0; }).map(function (a) {
+        return { id: 'i' + a.id, start: startOf(a), dur: Math.round(a.moving_time || a.elapsed_time), dist: Math.round(a.distance || 0), hr: Math.round(a.average_heartrate || 0), v: a.type === 'VirtualRide' || !!a.trainer, n: a.name || '' };
+      });
+    });
+  }
   function actCall(path) { // /api/v1/activity/... (niet onder /athlete/0)
     return fetch('https://intervals.icu/api/v1/activity/' + path, { headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key()), Accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; }, function () { return null; });
@@ -192,6 +202,6 @@
   function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); ls(K_SENT, null); if (!v) ls(K_ON, null); }
   function disconnect() { ls(K_KEY, null); ls(K_ON, null); ls(K_SENT, null); }
 
-  var api = { renameActivity: renameActivity, namesOn: namesOn, setNames: setNames, listRuns: listRuns, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
+  var api = { renameActivity: renameActivity, namesOn: namesOn, setNames: setNames, listRuns: listRuns, listRides: listRides, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCIcu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

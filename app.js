@@ -142,6 +142,7 @@
       await persist({ profile: true, plan: true });
     }
     var runs = found.filter(function (a) { return a.sport === 'run'; }), other = found.length - runs.length;
+    bkAdd(found.filter(function (a) { return a.sport === 'bike'; }).map(function (a) { return { id: 'f' + a.start, start: a.start, dur: a.dur, dist: a.dist || 0, hr: a.avgHr || 0, v: false, n: a.name || '' }; }));
     var res = mergeActs(runs);
     S.importLog = { files: files.length, added: res.added, dups: res.dups, upgraded: res.upgraded, other: other, ignored: ignored, errors: errors.slice(0, 8), moreErrors: Math.max(0, errors.length - 8) };
     S.busy = ''; if (!restored) S.notes = [];
@@ -191,7 +192,8 @@
         if (S.plan) { var r = E.adaptPlan(S.plan, S.acts, S.profile, t); if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); } }
       }
       if (res.added) { var rn = await icuRename(false); if (rn) res.renamed = rn; }
-      if (interactive || res.added) toast(res.added ? res.added + ' nieuwe run' + (res.added === 1 ? '' : 's') + ' uit Intervals.icu' + (res.upgraded ? ', ' + res.upgraded + ' aangevuld' : '') + '.' : res.upgraded ? res.upgraded + ' runs aangevuld met details.' : 'Geen nieuwe runs gevonden.');
+      var nb = await bkImport(t); if (nb && !res.added) toast(nb + (nb === 1 ? ' nieuwe rit' : ' nieuwe ritten') + ' uit Intervals.icu.');
+      if (res.added || (interactive && !nb)) toast(res.added ? res.added + ' nieuwe run' + (res.added === 1 ? '' : 's') + ' uit Intervals.icu' + (res.upgraded ? ', ' + res.upgraded + ' aangevuld' : '') + '.' : res.upgraded ? res.upgraded + ' runs aangevuld met details.' : 'Geen nieuwe runs gevonden.');
       render();
     } catch (e) { if (interactive) toast('Ophalen mislukt: ' + (e && e.message || 'fout')); }
     S.busyIcu = false;
@@ -1110,15 +1112,15 @@
   }
 
   /* ---------- weervoorstel: beste uur voor de training van vandaag ---------- */
-  var WX = { hourly: null, at: 0, busy: false };
+  var WX = { hourly: null, daily: null, at: 0, busy: false };
   function wxVrij(t) { try { return localStorage.getItem('sr:wxvrij') === t; } catch (e) { return false; } }
   function wxLoad() {
     var p = (window.SR_CONFIG || {}).weer;
     if (!p || WX.busy || (WX.hourly && Date.now() - WX.at < 30 * 60000)) return;
     WX.busy = true;
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&hourly=precipitation_probability,precipitation,temperature_2m,wind_speed_10m&timezone=Europe%2FAmsterdam&forecast_days=4')
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&hourly=precipitation_probability,precipitation,temperature_2m,wind_speed_10m&daily=sunrise,sunset&timezone=Europe%2FAmsterdam&forecast_days=4')
       .then(function (r) { if (!r.ok) throw new Error('weer ' + r.status); return r.json(); })
-      .then(function (j) { WX.hourly = j.hourly; WX.at = Date.now(); wxPaint(); })
+      .then(function (j) { WX.hourly = j.hourly; WX.daily = j.daily || null; WX.at = Date.now(); wxPaint(); })
       .catch(function () { /* geen weer (offline): dan geen voorstel */ })
       .then(function () { WX.busy = false; });
   }
@@ -1134,6 +1136,7 @@
   function wxPaint() {
     var el = document.getElementById('wx'), el2 = document.getElementById('wxw');
     if (el) el.innerHTML = wxHtml(); if (el2) el2.innerHTML = wxWeekend();
+    var el3 = document.getElementById('wxb'); if (el3 && bkOn()) el3.innerHTML = bkCardInner(today());
   }
   /* de lange duurloop van dit weekend die nog gelopen moet worden, met de verwachte duur in uren */
   function wxLong() {
@@ -1173,6 +1176,127 @@
   }
   function wxSlot(w) { if (w.state !== 'today' || w.type === 'race') return ''; wxLoad(); return '<div id="wx" aria-live="polite">' + wxHtml() + '</div>'; }
 
+  /* ---------- fietsen: ritten naast het loopschema (rekenwerk in bike.js) ---------- */
+  var B = window.LCBike;
+  function bk() { return S.profile.bike || null; }
+  function bkOn() { var c = bk(); return !!(c && c.on && S.plan); }
+  function bkMin(m) { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' u' + (m % 60 ? ' ' + (m % 60 < 10 ? '0' : '') + m % 60 : ''); }
+  function bkRuns() { var all = []; S.plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); }); return all; }
+  function bkWeek(mon, t) {
+    if (!bkOn()) return [];
+    var c = bk(), calm = !!E.activePeriod(S.plan, t);
+    return B.week(c, mon, bkRuns(), calm).map(function (r) {
+      var min = B.onDay(c.rides, r.date).reduce(function (s, x) { return s + x.dur / 60; }, 0);
+      r.done = min >= r.mins * 0.6; r.past = r.date < t; return r;
+    });
+  }
+  function bkSteps(r) {
+    var mh = maxHr(), z = B.hr(mh, false), y = B.hr(mh, true), rustig = z ? 'hartslag ' + z[0] + '–' + z[1] : 'je kunt makkelijk praten', stevig = y ? 'hartslag ' + y[0] + '–' + y[1] : 'je kunt nog een paar woorden zeggen';
+    return '<ul class="steps">' + r.steps.map(function (s) {
+      return '<li>' + (s.k === 'rep' ? s.n + '× ' + s.on + ' min stevig (' + stevig + '), met ' + s.off + ' min rustig ertussen' : (s.k === 'warm' ? 'Inrijden ' : s.k === 'cool' ? 'Uitrijden ' : '') + bkMin(s.m) + ' rustig (' + rustig + ')') + '</li>';
+    }).join('') + '</ul>' + (mh ? '<p class="small muted" style="margin:6px 0 0">Berekend met je maximale hartslag bij het lopen. Op de fiets ligt die vaak iets lager; ga op je gevoel af als het te zwaar is.</p>' : '');
+  }
+  function bkTile(r, t) {
+    var c = bk(), acts = '', mon = E.ymd(E.mondayOf(E.parseYmd(r.date)));
+    if (r.skip) return '<div class="tl t-bike"><div class="ts"><span class="tb"></span><span class="tt"><b>🚴 Rit overgeslagen</b></span><button class="btn" data-a="bk-ed" data-i="' + r.id + '" data-x="skip">Terug</button></div></div>';
+    if (!r.done) {
+      for (var i = 0; i < 7; i++) { var dd = E.ymd(E.addDays(E.parseYmd(mon), i)); if (dd >= t && dd >= c.from && dd !== r.date) acts += '<button type="button" data-a="bk-ed" data-i="' + r.id + '" data-x="to" data-to="' + dd + '">' + esc(E.DOW[i]) + ' ' + E.parseYmd(dd).getDate() + '</button>'; }
+      acts = '<div class="sec"><div class="sh">Aanpassen</div><div class="row">' + (c.trainer ? '<button class="btn" data-a="bk-ed" data-i="' + r.id + '" data-x="inn">' + (r.inn ? 'Toch buiten' : 'Binnen op Zwift') + '</button>' : '') + '<button class="btn" data-a="bk-ed" data-i="' + r.id + '" data-x="skip">Overslaan</button></div>' + (acts ? '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar:</div><div class="days">' + acts + '</div>' : '') + '</div>';
+    }
+    return '<details class="tl t-bike" data-k="bk-' + r.id + '"><summary><span class="tb"></span><span class="tt"><b>🚴 ' + esc(r.title) + '</b><small>' + bkMin(r.mins) + (r.inn ? ' · binnen' : '') + (r.moved ? ' · verplaatst' : '') + '</small></span>' + (r.done ? '<span class="ti ok" title="Gedaan">✓</span>' : '') + '</summary><div class="tbody">' +
+      '<div class="sec"><div class="sh">Zo fiets je hem</div>' + bkSteps(r) + '</div>' + (r.sameDay ? '<p class="small muted">Je loopt deze dag ook (' + esc(r.sameDay.title) + '). Loop eerst en houd de rit echt rustig.</p>' : '') + acts + '</div></details>';
+  }
+  function bkActTile(a) {
+    return '<div class="tl t-act"><div class="ts"><span class="tb"></span><span class="tt"><b>🚴 ' + esc(a.n || 'Fietsen') + '</b><small>' + (a.dist > 0 ? kmS(a.dist / 1000) + ' km · ' : '') + bkMin(a.dur / 60) + (a.hr ? ' · ♥ ' + a.hr : '') + (a.v ? ' · binnen' : '') + '</small></span><span class="ti ok">✓</span></div></div>';
+  }
+  /* tegels voor één dag in de kalender: geplande rit (vanaf vandaag) en gereden ritten */
+  function bkDay(d, t, plan) {
+    var c = bk(); if (!c || !c.on) return '';
+    return plan.filter(function (r) { return r.date === d && !r.past && !r.done; }).map(function (r) { return bkTile(r, t); }).join('') + B.onDay(c.rides, d).map(bkActTile).join('');
+  }
+  /* de rit van vandaag, of vanaf donderdag die van het weekend */
+  function bkNext(t) {
+    var mon = E.mondayOf(E.parseYmd(t)), za = E.ymd(E.addDays(mon, 5)), list = bkWeek(E.ymd(mon), t).filter(function (r) { return !r.skip && !r.done && !r.past; });
+    return list.filter(function (r) { return r.date === t; })[0] || (t >= E.ymd(E.addDays(mon, 3)) ? list.filter(function (r) { return r.date >= za; })[0] : null) || null;
+  }
+  function bkWx(r, t) {
+    var c = bk(), nu = new Date(), dow = E.parseYmd(r.date).getDay(), wd = dow === 0 || dow === 6, vrij = r.date === t && wxVrij(t);
+    if (r.inn) return '<div class="wx"><span aria-hidden="true">🏠</span><div><b>Binnen op Zwift</b><small>Het weer maakt niet uit. Zet een ventilator aan en drink genoeg.</small></div></div>';
+    if (!WX.hourly || Date.now() - WX.at > 3 * 3600000) return '';
+    var a = B.buiten(WX.hourly, WX.daily, r.date, nu, r.mins / 60, vrij), knop = '', kop, sub;
+    function klok(x) { return (x.uur < 10 ? '0' : '') + x.uur + ':00'; }
+    function weer(x) { return Math.round(x.kans) + '% kans op regen · ' + Math.round(x.temp) + '° · wind ' + Math.round(x.wind) + ' km/u'; }
+    var slecht = !a || a.donker || a.reden, dag = r.date === t ? 'vandaag' : fmtD(r.date, { weekday: 'long' });
+    // is de andere weekenddag beter? Alleen als je daar niet loopt en er geen andere rit staat.
+    if (wd) {
+      var za = E.ymd(E.addDays(E.mondayOf(E.parseYmd(r.date)), 5)), ander = r.date === za ? E.ymd(E.addDays(E.parseYmd(za), 1)) : za;
+      var bezet = ander < t || ander < c.from || bkRuns().some(function (w) { return w.date === ander; }) || bkWeek(E.ymd(E.mondayOf(E.parseYmd(t))), t).some(function (x) { return x.date === ander && !x.skip; });
+      var b = bezet ? null : B.buiten(WX.hourly, WX.daily, ander, nu, r.mins / 60, false);
+      if (b && !b.donker && !b.reden && (!a || a.donker || a.score - b.score >= 15)) knop = '<p class="small" style="margin:0 0 8px">' + esc(fmtD(ander, { weekday: 'long' }).replace(/^./, function (x) { return x.toUpperCase(); })) + ' is beter: start ' + klok(b) + ', ' + weer(b) + '.</p><button class="btn primary" data-a="bk-ed" data-i="' + r.id + '" data-x="to" data-to="' + ander + '">Verplaats naar ' + esc(fmtD(ander, { weekday: 'long' })) + '</button> ';
+    }
+    if (slecht) {
+      kop = c.trainer ? 'Liever binnen op Zwift' : 'Buiten fietsen is ' + dag + ' geen goed idee';
+      sub = !a ? 'De rit past ' + dag + ' niet meer.' : a.donker ? 'De rit past niet bij daglicht.' : a.reden.replace(/^./, function (x) { return x.toUpperCase(); }) + ' ' + dag + ': ' + weer(a) + '.';
+      if (c.trainer) knop += '<button class="btn" data-a="bk-ed" data-i="' + r.id + '" data-x="inn">Zet op binnen</button>';
+    } else { kop = 'Buiten, start ' + dag + ' om ' + klok(a); sub = weer(a); }
+    return '<div class="wx"><span aria-hidden="true">' + (slecht ? (c.trainer ? '🏠' : '☔️') : '🌤️') + '</span><div><b>' + esc(kop) + '</b><small>' + esc(sub) + '</small></div>' +
+      (r.date === t && !wd ? '<button class="btn" data-a="wx-vrij" aria-pressed="' + vrij + '">' + (vrij ? 'Alleen avond' : 'Ook overdag') + '</button>' : '') + '</div>' + knop;
+  }
+  function bkCardInner(t) {
+    var r = bkNext(t), c = bk(), L = B.load(c.rides, t), h = '';
+    if (L.high) h += '<div class="notice"><b class="k">Fietsen</b>Je fietste deze week ' + bkMin(L.cur) + ', tegen gemiddeld ' + bkMin(L.avg) + ' per week. Houd je volgende training rustig.</div>';
+    if (!r) return h;
+    return h + '<div class="card today-card t-bike"><div class="tag">Fietsen · ' + esc(r.date === t ? 'vandaag' : fmtD(r.date, { weekday: 'long' })) + '</div><h2 class="hero">' + esc(r.title) + '</h2><p class="heromet"><b>' + bkMin(r.mins) + '</b></p>' + bkWx(r, t) + bkSteps(r) +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="schema">Aanpassen in Kalender</button></div></div>';
+  }
+  function bkSlot(t) { if (!bkOn()) return ''; wxLoad(); return '<div id="wxb" aria-live="polite">' + bkCardInner(t) + '</div>'; }
+  function bkForm() {
+    var c = bk() || {}; if (S.bkF) return S.bkF;
+    var run = S.plan.spec.days, free = [0, 1, 2, 3, 4, 5, 6].filter(function (d) { return run.indexOf(d) < 0; });
+    // zonder keuze: een dag zonder loop, het liefst niet vlak voor of na de lange duurloop
+    var ld = S.plan.spec.longDay, goed = free.filter(function (d) { var x = Math.abs(d - ld); return Math.min(x, 7 - x) > 1; });
+    return (S.bkF = { days: c.days && c.days.length ? c.days.slice() : [(goed[0] != null ? goed : free.length ? free : [2])[0]], mins: c.mins || 60, trainer: c.trainer !== false });
+  }
+  function bkSettings() {
+    var c = bk(), on = bkOn(), f = bkForm(), run = S.plan.spec.days, dub = f.days.filter(function (d) { return run.indexOf(d) >= 0; }), I = window.LCIcu;
+    var h = '<details class="card" id="bkset" data-k="bkset"><summary><b>🚴 Fietsen</b> <span class="small muted">' + (on ? c.days.length + '× per week, ongeveer ' + bkMin(c.mins) : 'Staat uit. Zet 1 of 2 ritten per week naast je loopschema') + '</span></summary>' +
+      '<p class="small muted">Je loopschema verandert hier niet door. Ritten tellen niet mee voor je loopkilometers en stickers.</p>' +
+      '<div class="small" style="margin:0 0 6px"><b>Welke dag?</b> Kies er 1 of 2.</div><div class="days">' + E.DOW.map(function (n, d) { return '<button type="button" data-a="bk-day" data-d="' + d + '" aria-pressed="' + (f.days.indexOf(d) >= 0) + '">' + esc(n) + '</button>'; }).join('') + '</div>' +
+      (dub.length ? '<p class="small muted" style="margin:6px 0 0">Op ' + dub.map(function (d) { return DOW_LONG[d]; }).join(' en ') + ' loop je ook. Een dag zonder loop is beter voor je herstel.</p>' : '') +
+      '<div class="small" style="margin:12px 0 0"><b>Hoeveel per week?</b></div><div class="ex-km">' + [45, 60, 90, 120, 150, 180, 240].map(function (m) { return '<button type="button" class="chip' + (m === f.mins ? ' on' : '') + '" data-a="bk-min" data-v="' + m + '" aria-pressed="' + (m === f.mins) + '">' + bkMin(m) + '</button>'; }).join('') + '</div>' +
+      '<div class="small" style="margin:12px 0 0"><b>Fietstrainer voor binnen (Zwift)?</b></div><div class="ex-km">' + [[1, 'Ja'], [0, 'Nee']].map(function (x) { return '<button type="button" class="chip' + (!!x[0] === f.trainer ? ' on' : '') + '" data-a="bk-tr" data-v="' + x[0] + '" aria-pressed="' + (!!x[0] === f.trainer) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn primary" data-a="bk-save">' + (on ? 'Opslaan' : 'Fietsen aanzetten') + '</button>' + (on ? '<button class="btn" data-a="bk-off">Uitzetten</button>' : '') + '</div>' +
+      '<p class="small muted" style="margin:10px 0 0">Drie weken wordt het iets langer, daarna volgt een rustige week. Bij 2 ritten zit er soms één met zwaardere blokken in, maar nooit vlak voor of na een zware loop. ' + (I && I.configured() ? 'Gereden ritten komen vanzelf uit Intervals.icu. Rijd je op Zwift, koppel Zwift dan aan Garmin Connect; ritten die alleen via Strava binnenkomen, geeft Intervals.icu niet door.' : 'Gereden ritten zie je als je Intervals.icu koppelt bij Meer.') + '</p>';
+    return h + '</details>';
+  }
+  function bkSave() {
+    var f = bkForm(), c = S.profile.bike = Object.assign({ rides: [] }, bk() || {}), nieuw = !c.on; if (!f.days.length) { toast('Kies minstens één dag.'); return; }
+    if (nieuw || c.mins !== f.mins || String(c.days) !== String(f.days)) { c.edits = {}; if (nieuw || !c.from) c.from = today(); }
+    c.on = true; c.days = f.days.slice().sort(function (a, b) { return a - b; }); c.mins = f.mins; c.trainer = f.trainer; S.bkF = null;
+    persist({ profile: true }); render(); toast(nieuw ? 'Fietsen staat aan. Je ritten staan in de kalender.' : 'Je fietsritten zijn aangepast.');
+    if (nieuw) icuImport(false);
+  }
+  function bkEdit(id, x, to) {
+    var c = bk(); if (!c) return; c.edits = c.edits || {}; var e = c.edits[id] = c.edits[id] || {};
+    if (x === 'to') e.to = to; else e[x] = !e[x];
+    // oude aanpassingen opruimen
+    var oud = E.ymd(E.addDays(E.parseYmd(today()), -21)); Object.keys(c.edits).forEach(function (k) { if (k.slice(0, 10) < oud) delete c.edits[k]; });
+    persist({ profile: true }); render(); toast(x === 'to' ? 'Rit verplaatst.' : x === 'skip' ? (e.skip ? 'Rit overgeslagen.' : 'Rit staat er weer.') : e.inn ? 'Deze rit doe je binnen.' : 'Deze rit doe je buiten.');
+  }
+  function bkAdd(list) {
+    var c = bk(); if (!c || !c.on) return 0;
+    var r = B.merge(c.rides, list), was = JSON.stringify(c.rides || []); c.rides = r.list;
+    if (JSON.stringify(c.rides) !== was) persist({ profile: true });
+    return r.added;
+  }
+  async function bkImport(t) {
+    var c = bk(), I = window.LCIcu; if (!c || !c.on) return 0;
+    try { // laatste keer per toestel onthouden, zodat ophalen zonder nieuwe rit niets wijzigt in je account
+      var last = localStorage.getItem('sr:bike:imp'), n = bkAdd(await I.listRides(E.ymd(last ? E.addDays(E.parseYmd(last), -3) : E.addDays(E.parseYmd(t), -120)), t));
+      localStorage.setItem('sr:bike:imp', t); return n;
+    } catch (e) { return 0; }
+  }
+
   /* ---------- Vandaag ---------- */
   function viewOverview() {
     if (!S.acts.length) return xmasBanner() + viewWelcome();
@@ -1204,7 +1328,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += wxWeekendSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
+      h += wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -1242,10 +1366,11 @@
     var h = '<section class="cw' + (isCur ? ' cur' : '') + '" id="cw-' + wk.idx + '"><div class="cwh"><div class="cwt"><b>' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</b><span class="pill">Week ' + (wk.idx + 1) + '</span></div>' +
       '<div class="cws"><span class="muted">Totaal:</span> <b>' + (wk.idx <= cur ? kmS(ak) + ' / ' : '') + kmS(pk) + ' km</b> <span class="muted small">· ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</span></div>' +
       (wk.idx <= cur ? '<div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div>' : '') + '</div>';
+    var bkw = bkWeek(wk.start, t);
     for (var i = 0; i < 7; i++) {
       var dd = E.addDays(start, i), d = E.ymd(dd), wos = wk.workouts.filter(function (w) { return w.date === d; }), acts = byD[d] || [];
-      var tiles = wos.map(woTile).join('') + acts.map(actTile).join('');
-      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles || '<span class="rest">Rustdag</span>' + (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' : '')) + '</div></div>' + (S.exAdd === d ? exChooser(d) : '');
+      var tiles = wos.map(woTile).join('') + acts.map(actTile).join(''), bt = bkDay(d, t, bkw);
+      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles + bt || '<span class="rest">Rustdag</span>') + (tiles ? '' : (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' : '')) + '</div></div>' + (S.exAdd === d ? exChooser(d) : '');
     }
     var r = weekDaysRow(S.plan, wk, cur);
     if (r) h += '<details class="wkedit" data-k="wkedit-' + wk.idx + '"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>';
@@ -1263,14 +1388,14 @@
     if (pr) h += periodCard();
     h += '<div class="paces small" role="list" aria-label="Tempo\'s in dit schema">' + [['Rustig', E.fmtPace(P.easyFast) + '–' + E.fmtPace(P.easySlow)]].concat(plan.spec.goal === 'fit' ? [] : [['Marathon', E.fmtPace(P.M)]]).concat([['Drempel', E.fmtPace(P.T)], ['Interval', E.fmtPace(P.I)]]).map(function (x) { return '<span class="chip" role="listitem">' + x[0] + ' <b>' + x[1] + '</b></span>'; }).join('') +
       (synced ? '<span class="chip" title="Wijzigingen gaan vanzelf naar Intervals.icu en je Garmin">⌚ Garmin</span>' : '') + '</div>';
-    h += '<div class="legend tlegend"><span><i class="t-easy"></i>Rustig</span><span><i class="t-long"></i>Lange duurloop</span><span><i class="t-tempo"></i>Tempo/fartlek</span><span><i class="t-intervals"></i>Intervallen</span><span><i class="t-act"></i>Gelopen</span></div><p class="muted small" style="margin:-6px 0 10px">Tip: houd een training even vast en sleep hem naar een andere dag in dezelfde week.</p>';
+    h += '<div class="legend tlegend"><span><i class="t-easy"></i>Rustig</span><span><i class="t-long"></i>Lange duurloop</span><span><i class="t-tempo"></i>Tempo/fartlek</span><span><i class="t-intervals"></i>Intervallen</span>' + (bkOn() ? '<span><i class="t-bike"></i>Fietsen</span>' : '') + '<span><i class="t-act"></i>Gelopen</span></div><p class="muted small" style="margin:-6px 0 10px">Tip: houd een training even vast en sleep hem naar een andere dag in dezelfde week.</p>';
     h += koersCard(plan);
     var byD = runsByDay();
     var past = plan.weeks.filter(function (wk) { return wk.idx < cur; }), rest = plan.weeks.filter(function (wk) { return wk.idx >= cur; });
     if (past.length) h += '<details class="pastwk" data-k="pastwk"' + (S.openWk != null && S.openWk < cur ? ' open' : '') + '><summary>Eerdere weken (' + past.length + ')</summary>' + past.map(function (wk) { return calWeek(wk, cur, byD, t); }).join('') + '</details>';
     rest.forEach(function (wk) { h += calWeek(wk, cur, byD, t); });
     if (!pr) h += periodCard();
-    h += longCard();
+    h += longCard() + bkSettings();
     h += '<div class="row" style="margin-top:14px"><button class="btn" data-a="goto-beheer">Versturen, exporteren of nieuw schema →</button></div>';
     return h;
   }
@@ -1941,6 +2066,12 @@
         var nx9 = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (!nx9 && w.type === 'long' && w.date >= today()) nx9 = w; }); });
         toast('Lange duurloop begint nu bij ' + kmS(v9) + ' km.' + (nx9 ? ' Je volgende is ' + kmS(nx9.km) + ' km.' : '')); break;
       }
+      case 'bk-day': { var bf = bkForm(), bd = +b.getAttribute('data-d'), bi = bf.days.indexOf(bd); if (bi >= 0) bf.days.splice(bi, 1); else { bf.days.push(bd); if (bf.days.length > 2) bf.days.shift(); } render(); break; }
+      case 'bk-min': bkForm().mins = +b.getAttribute('data-v'); render(); break;
+      case 'bk-tr': bkForm().trainer = b.getAttribute('data-v') === '1'; render(); break;
+      case 'bk-save': bkSave(); break;
+      case 'bk-off': S.profile.bike.on = false; S.bkF = null; persist({ profile: true }); render(); toast('Fietsen staat uit. Je gereden ritten blijven bewaard.'); break;
+      case 'bk-ed': bkEdit(b.getAttribute('data-i'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
       case 'wx-vrij': try { localStorage.setItem('sr:wxvrij', wxVrij(today()) ? '' : today()); } catch (e2) { /* geen opslag */ } wxPaint(); break;
       case 'ex-open': S.exAdd = b.getAttribute('data-d'); S.exKm = 5; render(); break;
       case 'ex-cancel': S.exAdd = null; render(); break;
@@ -2080,6 +2211,6 @@
         if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
       }
     } catch (e) { /* niets */ }
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx') || document.getElementById('wxw')) { wxPaint(); wxLoad(); } });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx') || document.getElementById('wxw') || document.getElementById('wxb')) { wxPaint(); wxLoad(); } });
   })();
 })();

@@ -38,6 +38,9 @@ Op de dag van een training staat op Vandaag het beste uur om te lopen (weer van 
 
 Van donderdag tot en met zaterdag vergelijkt de app voor de lange duurloop zaterdag en zondag, over de hele duur van de loop. Is de andere dag duidelijk droger, dan kun je hem met één knop verplaatsen of wisselen; vanzelf verschuift er niets.
 
+## Fietsen
+Kalender → onderaan *Fietsen*: 1 of 2 ritten per week naast het loopschema, op tijd en hartslag. Drie weken iets langer, dan een rustige week. Zwaardere blokken alleen bij 2 ritten per week en nooit vlak voor of na een zware loop. Per rit: verplaatsen, overslaan of binnen (Zwift). Op Vandaag staat of je beter buiten of binnen fietst (regen, wind, gladheid, daglicht). Gereden ritten komen uit Intervals.icu of uit een `.fit`/`.tcx`-bestand. Alles staat in `profile.bike`, los van het loopschema.
+
 ## Analyse en score
 Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema → training → Analyse, en op Overzicht de laatste training):
 35% afstand t.o.v. gepland, 65% tempo. Tempo wordt per stap beoordeeld als je de training op je horloge als workout start (rondes = stappen); anders alleen bij rustige en lange lopen op het gemiddelde tempo. Bij rustige lopen kost een gemiddelde hartslag boven 82% van je max punten. Flink korter dan gepland (onder ~75%) scoort nooit 'goed'.
@@ -46,4 +49,4 @@ Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema 
 Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
 
 ## Opbouw
-`engine.js` (schema-motor), `core-wasm.js` (Rust-rekenkern, broncode in `stokvis-core/`), `fit.js` (bestandslezers), `gcal.js` (agenda), `intervals.js` (Intervals.icu/Garmin), `app.js` (scherm), `sw.js` (offline).
+`engine.js` (schema-motor), `core-wasm.js` (Rust-rekenkern, broncode in `stokvis-core/`), `bike.js` (fietsritten), `fit.js` (bestandslezers), `gcal.js` (agenda), `intervals.js` (Intervals.icu/Garmin), `app.js` (scherm), `sw.js` (offline).
