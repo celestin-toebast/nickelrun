@@ -1116,7 +1116,7 @@
     var p = (window.SR_CONFIG || {}).weer;
     if (!p || WX.busy || (WX.hourly && Date.now() - WX.at < 30 * 60000)) return;
     WX.busy = true;
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&hourly=precipitation_probability,precipitation,temperature_2m,wind_speed_10m&timezone=Europe%2FAmsterdam&forecast_days=1')
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&hourly=precipitation_probability,precipitation,temperature_2m,wind_speed_10m&timezone=Europe%2FAmsterdam&forecast_days=4')
       .then(function (r) { if (!r.ok) throw new Error('weer ' + r.status); return r.json(); })
       .then(function (j) { WX.hourly = j.hourly; WX.at = Date.now(); wxPaint(); })
       .catch(function () { /* geen weer (offline): dan geen voorstel */ })
@@ -1125,12 +1125,52 @@
   function wxHtml() {
     var t = today(), dow = E.parseYmd(t).getDay(), vrij = wxVrij(t);
     if (!WX.hourly || Date.now() - WX.at > 3 * 3600000) return '';
-    var b = window.LCExtra.besteLoopUur(WX.hourly, t, new Date(), vrij); if (!b) return '';
+    var wd = dow === 0 || dow === 6, lang = wd ? wxLong() : null;
+    var b = lang && lang.w.date === t ? window.LCExtra.besteLoopBlok(WX.hourly, t, new Date(), lang.uren) : window.LCExtra.besteLoopUur(WX.hourly, t, new Date(), vrij); if (!b) return '';
     return '<div class="wx"><span aria-hidden="true">' + (b.kans >= 60 ? '☔️' : '🌤️') + '</span><div><b>Beste moment vandaag: ' + (b.uur < 10 ? '0' : '') + b.uur + ':00</b><small>' + Math.round(b.kans) + '% kans op regen · ' + Math.round(b.temp) + '° · wind ' + Math.round(b.wind) + ' km/u</small></div>' +
-      (dow === 0 || dow === 6 ? '' : '<button class="btn" data-a="wx-vrij" aria-pressed="' + vrij + '">' + (vrij ? 'Alleen avond' : 'Ook overdag') + '</button>') + '</div>';
+      (wd ? '' : '<button class="btn" data-a="wx-vrij" aria-pressed="' + vrij + '">' + (vrij ? 'Alleen avond' : 'Ook overdag') + '</button>') + '</div>';
   }
   /* alleen dit blokje verversen, zodat de rest van het scherm niet verspringt */
-  function wxPaint() { var el = document.getElementById('wx'); if (el) el.innerHTML = wxHtml(); }
+  function wxPaint() {
+    var el = document.getElementById('wx'), el2 = document.getElementById('wxw');
+    if (el) el.innerHTML = wxHtml(); if (el2) el2.innerHTML = wxWeekend();
+  }
+  /* de lange duurloop van dit weekend die nog gelopen moet worden, met de verwachte duur in uren */
+  function wxLong() {
+    if (!S.plan) return null;
+    var t = today(), za = E.ymd(E.addDays(E.mondayOf(E.parseYmd(t)), 5)), zo = E.ymd(E.addDays(E.parseYmd(za), 1)), ann = E.annotate(S.plan, S.acts, t), all = [], w = null;
+    ann.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
+    all.forEach(function (x) { if (x.type === 'long' && (x.date === za || x.date === zo) && (x.state === 'today' || x.state === 'upcoming')) w = x; });
+    return w ? { w: w, za: za, zo: zo, all: all, uren: w.km * ann.paces.easySlow / 3600 } : null;
+  }
+  /* donderdag t/m zaterdag: is de lange duurloop beter op zaterdag of op zondag? */
+  function wxWeekend() {
+    var t = today(), L = wxLong(), X = window.LCExtra, nu = new Date();
+    if (!L || t > L.za || t < E.ymd(E.addDays(E.parseYmd(L.za), -2)) || !WX.hourly || Date.now() - WX.at > 3 * 3600000) return '';
+    var w = L.w, ander = w.date === L.za ? L.zo : L.za, a = X.besteLoopBlok(WX.hourly, w.date, nu, L.uren), b = X.besteLoopBlok(WX.hourly, ander, nu, L.uren);
+    var op = L.all.filter(function (x) { return x.date === ander; })[0];
+    if (!b && !a) return '';
+    if (op && op.type === 'race') b = null;
+    function dag(d) { return d === L.za ? 'zaterdag' : 'zondag'; }
+    function uur(x) { return (x.uur < 10 ? '0' : '') + x.uur + ':00'; }
+    function regel(d, x) { return x ? '<small>' + (d === L.za ? 'Zaterdag ' : 'Zondag ') + uur(x) + ' · ' + Math.round(x.kans) + '% kans op regen · ' + Math.round(x.temp) + '° · wind ' + Math.round(x.wind) + ' km/u</small>' : ''; }
+    var wissel = b && (!a || a.score - b.score >= 15), best = wissel ? b : a; if (!best) return ''; // klein verschil: gewoon laten staan
+    var h = '<div class="card wxw"><div class="tag">Lange duurloop · ' + kmS(w.km) + ' km</div><div class="wx"><span aria-hidden="true">' + (best.kans >= 60 ? '☔️' : '🌤️') + '</span><div><b>' +
+      (wissel ? 'Beter op ' + dag(ander) + ', start ' + uur(b) : 'Blijf bij ' + dag(w.date) + ', start ' + uur(a)) + '</b>' + (w.date === L.za ? regel(L.za, a) + regel(L.zo, b) : regel(L.za, b) + regel(L.zo, a)) + '</div></div>';
+    if (best.kans >= 60) h += '<p class="small" style="margin:0 0 8px">Beide dagen is er flinke kans op regen. Kijk op de dag zelf nog een keer.</p>';
+    if (wissel) {
+      var buur = [E.ymd(E.addDays(E.parseYmd(ander), -1)), E.ymd(E.addDays(E.parseYmd(ander), 1))];
+      var zwaar = L.all.filter(function (x) { return buur.indexOf(x.date) >= 0 && x.date !== w.date && ['tempo', 'intervals', 'fartlek', 'race'].indexOf(x.type) >= 0; })[0];
+      if (zwaar) h += '<p class="small ex-warn">Let op: ' + esc(fmtD(zwaar.date, { weekday: 'long' })) + ' staat er ook een zware training (' + esc(zwaar.title) + '). Twee zware dagen achter elkaar geeft meer kans op een blessure.</p>';
+      if (op && op.extra) h += '<p class="small muted" style="margin:0">Op ' + dag(ander) + ' staat al een extra loop. Haal die eerst weg in Kalender als je wilt ruilen.</p>';
+      else h += '<button class="btn primary" data-a="wo-edit" data-o="' + (w.orig || w.date) + '" data-x="move" data-to="' + ander + '">' + (op ? 'Wissel met ' + esc(op.title) + ' op ' + dag(ander) : 'Verplaats naar ' + dag(ander)) + '</button>';
+    }
+    return h + '<p class="small muted" style="margin:8px 0 0">Gerekend met ongeveer ' + (Math.round(L.uren * 4) / 4).toString().replace('.', ',') + ' uur lopen. De verwachting kan nog veranderen.</p></div>';
+  }
+  function wxWeekendSlot(t) {
+    var L = wxLong(); if (!L || t > L.za || t < E.ymd(E.addDays(E.parseYmd(L.za), -2))) return '';
+    wxLoad(); return '<div id="wxw" aria-live="polite">' + wxWeekend() + '</div>';
+  }
   function wxSlot(w) { if (w.state !== 'today' || w.type === 'race') return ''; wxLoad(); return '<div id="wx" aria-live="polite">' + wxHtml() + '</div>'; }
 
   /* ---------- Vandaag ---------- */
@@ -1164,7 +1204,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += partnerInbox() + weekGoalCard(ann, t) + partnerCard();
+      h += wxWeekendSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -2040,6 +2080,6 @@
         if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
       }
     } catch (e) { /* niets */ }
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx')) { wxPaint(); wxLoad(); } });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx') || document.getElementById('wxw')) { wxPaint(); wxLoad(); } });
   })();
 })();
