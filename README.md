@@ -36,6 +36,8 @@ Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → ap
 ## Weervoorstel
 Op de dag van een training staat op Vandaag het beste uur om te lopen (weer van Open-Meteo): zo min mogelijk regen, wind en vorst. Doordeweeks tussen 17 en 21 uur, in het weekend tussen 8 en 20 uur; met *Ook overdag* kijkt de app die dag naar de hele dag. De plek staat in `config.js` (`weer`).
 
+Van donderdag tot en met zaterdag vergelijkt de app voor de lange duurloop zaterdag en zondag, over de hele duur van de loop. Is de andere dag duidelijk droger, dan kun je hem met één knop verplaatsen of wisselen; vanzelf verschuift er niets.
+
 ## Analyse en score
 Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema → training → Analyse, en op Overzicht de laatste training):
 35% afstand t.o.v. gepland, 65% tempo. Tempo wordt per stap beoordeeld als je de training op je horloge als workout start (rondes = stappen); anders alleen bij rustige en lange lopen op het gemiddelde tempo. Bij rustige lopen kost een gemiddelde hartslag boven 82% van je max punten. Flink korter dan gepland (onder ~75%) scoort nooit 'goed'.

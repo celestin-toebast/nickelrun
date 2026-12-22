@@ -76,5 +76,26 @@
     return best;
   }
 
-  root.LCExtra = { besteLoopUur: besteLoopUur, koersboek: koersboek, loadAlert: loadAlert, shoeKm: shoeKm, fmt: fmt, fmtPace: fmtPace };
+  // Beste starttijd voor een lange loop in het weekend: het hele blok (uren lang) moet zo droog mogelijk zijn, tussen 8 en 20 uur.
+  // Het slechtste uur telt; bij gelijke stand het gemiddelde, daarna het vroegste uur. kans/wind zijn de hoogste van het blok.
+  function besteLoopBlok(H, datum, nu, uren) {
+    if (!H || !H.time) return null;
+    function v(k, i, std) { var x = (H[k] || [])[i]; return x == null ? std : x; }
+    var n = Math.max(1, Math.ceil(uren)), i0 = H.time.indexOf(datum + 'T00:00'), best = null; if (i0 < 0) return null;
+    var isNu = datum === nu.getFullYear() + '-' + pad(nu.getMonth() + 1) + '-' + pad(nu.getDate());
+    for (var u = 8; u + n <= 20; u++) {
+      if (isNu && u < nu.getHours()) continue;
+      if (H.time.length < i0 + u + n) break;
+      var top = 0, som = 0, kans = 0, wind = 0;
+      for (var i = i0 + u; i < i0 + u + n; i++) {
+        var k = v('precipitation_probability', i, 0), w = v('wind_speed_10m', i, 0);
+        var s = k + v('precipitation', i, 0) * 30 + Math.max(0, w - 15) * 1.5 + (v('temperature_2m', i, 5) < 0 ? 10 : 0);
+        top = Math.max(top, s); som += s; kans = Math.max(kans, k); wind = Math.max(wind, w);
+      }
+      if (!best || top < best.score || (top === best.score && som / n < best.gem)) best = { uur: u, score: top, gem: som / n, kans: kans, temp: v('temperature_2m', i0 + u, 5), wind: wind };
+    }
+    return best;
+  }
+
+  root.LCExtra = { besteLoopUur: besteLoopUur, besteLoopBlok: besteLoopBlok, koersboek: koersboek, loadAlert: loadAlert, shoeKm: shoeKm, fmt: fmt, fmtPace: fmtPace };
 })(typeof window !== 'undefined' ? window : this);
