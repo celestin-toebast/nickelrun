@@ -204,7 +204,7 @@ body.winter .xmas-hat{font-size:15px;margin-left:2px}
 .kr-list{margin:0;padding:14px 16px 6px 34px;font-size:15px}.kr-list li{margin-bottom:12px;padding-left:2px}.kr-list li b{margin-right:6px}.kr-list .chip{display:inline-block;margin-bottom:2px}
 
 /* ---------- Runna-achtige opbouw: navigatie met iconen, kalender met tegels, voortgang ---------- */
-:root{--t-easy:#2fa84f;--t-long:#8b5cf6;--t-q:#f08a24;--t-hard:#e5484d;--t-race:#d6409f;--t-act:#8a93a0}
+:root{--t-easy:#2fa84f;--t-long:#8b5cf6;--t-q:#f08a24;--t-hard:#e5484d;--t-race:#d6409f;--t-act:#8a93a0;--t-bike:#0e9fb0}
 nav.tabs button{display:inline-flex;align-items:center;gap:6px}
 nav.tabs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 nav.tabs svg circle{fill:currentColor;stroke:none}
@@ -231,6 +231,7 @@ nav.tabs svg circle{fill:currentColor;stroke:none}
 .tl.t-fartlek .tb,.tl.t-tempo .tb,.tlegend i.t-tempo{background:var(--t-q)}
 .tl.t-intervals .tb,.tlegend i.t-intervals{background:var(--t-hard)}
 .tl.t-race .tb{background:var(--t-race)}
+.tl.t-bike .tb,.tlegend i.t-bike,.today-card.t-bike::before{background:var(--t-bike)}
 .tl.t-act .tb,.tlegend i.t-act{background:linear-gradient(#b7bec8,#6b7280)}
 .tl.t-act>.ts{cursor:default}
 .tl.t-act{background:transparent}
@@ -369,6 +370,7 @@ img.mq3{display:block;opacity:0;transition:opacity .25s}img.mq3.on{opacity:1}.mq
 <script src="intervals.js"></script>
 <script src="kracht.js"></script>
 <script src="extra.js"></script>
+<script src="bike.js"></script>
 <script src="app.js"></script>
 <script>if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 </body>
