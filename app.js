@@ -1109,6 +1109,30 @@
       (p > 0 ? '<circle cx="28" cy="28" r="22" fill="none" stroke="var(--ok)" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + o.toFixed(1) + '" transform="rotate(-90 28 28)"/>' : '') + '</svg>';
   }
 
+  /* ---------- weervoorstel: beste uur voor de training van vandaag ---------- */
+  var WX = { hourly: null, at: 0, busy: false };
+  function wxVrij(t) { try { return localStorage.getItem('sr:wxvrij') === t; } catch (e) { return false; } }
+  function wxLoad() {
+    var p = (window.SR_CONFIG || {}).weer;
+    if (!p || WX.busy || (WX.hourly && Date.now() - WX.at < 30 * 60000)) return;
+    WX.busy = true;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat + '&longitude=' + p.lon + '&hourly=precipitation_probability,precipitation,temperature_2m,wind_speed_10m&timezone=Europe%2FAmsterdam&forecast_days=1')
+      .then(function (r) { if (!r.ok) throw new Error('weer ' + r.status); return r.json(); })
+      .then(function (j) { WX.hourly = j.hourly; WX.at = Date.now(); wxPaint(); })
+      .catch(function () { /* geen weer (offline): dan geen voorstel */ })
+      .then(function () { WX.busy = false; });
+  }
+  function wxHtml() {
+    var t = today(), dow = E.parseYmd(t).getDay(), vrij = wxVrij(t);
+    if (!WX.hourly || Date.now() - WX.at > 3 * 3600000) return '';
+    var b = window.LCExtra.besteLoopUur(WX.hourly, t, new Date(), vrij); if (!b) return '';
+    return '<div class="wx"><span aria-hidden="true">' + (b.kans >= 60 ? '☔️' : '🌤️') + '</span><div><b>Beste moment vandaag: ' + (b.uur < 10 ? '0' : '') + b.uur + ':00</b><small>' + Math.round(b.kans) + '% kans op regen · ' + Math.round(b.temp) + '° · wind ' + Math.round(b.wind) + ' km/u</small></div>' +
+      (dow === 0 || dow === 6 ? '' : '<button class="btn" data-a="wx-vrij" aria-pressed="' + vrij + '">' + (vrij ? 'Alleen avond' : 'Ook overdag') + '</button>') + '</div>';
+  }
+  /* alleen dit blokje verversen, zodat de rest van het scherm niet verspringt */
+  function wxPaint() { var el = document.getElementById('wx'); if (el) el.innerHTML = wxHtml(); }
+  function wxSlot(w) { if (w.state !== 'today' || w.type === 'race') return ''; wxLoad(); return '<div id="wx" aria-live="polite">' + wxHtml() + '</div>'; }
+
   /* ---------- Vandaag ---------- */
   function viewOverview() {
     if (!S.acts.length) return xmasBanner() + viewWelcome();
@@ -1134,7 +1158,7 @@
       ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { all.push(w); if (w.date === t) tw = w; }); });
       if (tw) {
         h += '<div class="card today-card t-' + esc(tw.type) + '"><div class="tag">Vandaag</div><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h2 class="hero">' + esc(tw.title) + '</h2>' + stIco(tw) + '</div>' +
-          '<p class="heromet"><b>' + kmS(tw.km) + ' km</b> · ' + esc(TYPE_LABEL[tw.type] || '') + '</p>' + woBody(tw) + '</div>';
+          '<p class="heromet"><b>' + kmS(tw.km) + ' km</b> · ' + esc(TYPE_LABEL[tw.type] || '') + '</p>' + wxSlot(tw) + woBody(tw) + '</div>';
       } else {
         var kr = new Date().getHours() >= 17 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4;
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
@@ -1877,6 +1901,7 @@
         var nx9 = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (!nx9 && w.type === 'long' && w.date >= today()) nx9 = w; }); });
         toast('Lange duurloop begint nu bij ' + kmS(v9) + ' km.' + (nx9 ? ' Je volgende is ' + kmS(nx9.km) + ' km.' : '')); break;
       }
+      case 'wx-vrij': try { localStorage.setItem('sr:wxvrij', wxVrij(today()) ? '' : today()); } catch (e2) { /* geen opslag */ } wxPaint(); break;
       case 'ex-open': S.exAdd = b.getAttribute('data-d'); S.exKm = 5; render(); break;
       case 'ex-cancel': S.exAdd = null; render(); break;
       case 'ex-km': S.exKm = +b.getAttribute('data-v'); render(); break;
@@ -2015,6 +2040,6 @@
         if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
       }
     } catch (e) { /* niets */ }
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') icuImport(false); });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx')) { wxPaint(); wxLoad(); } });
   })();
 })();

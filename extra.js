@@ -59,5 +59,22 @@
     return km;
   }
 
-  root.LCExtra = { koersboek: koersboek, loadAlert: loadAlert, shoeKm: shoeKm, fmt: fmt, fmtPace: fmtPace };
+  // Beste uur om te lopen (zelfde regels als Stip): zo min mogelijk regen, dan wind en vorst.
+  // H: 'hourly' van Open-Meteo. Doordeweeks tussen 17 en 21 uur; in het weekend of als je vrij bent tussen 8 en 20 uur.
+  function besteLoopUur(H, datum, nu, vrij) {
+    if (!H || !H.time) return null;
+    function v(k, i, std) { var x = (H[k] || [])[i]; return x == null ? std : x; }
+    var dow = new Date(datum + 'T12:00:00').getDay(), dag = vrij || dow === 0 || dow === 6, van = dag ? 8 : 17, tot = dag ? 20 : 21;
+    var isNu = datum === nu.getFullYear() + '-' + pad(nu.getMonth() + 1) + '-' + pad(nu.getDate()), best = null;
+    H.time.forEach(function (t, i) {
+      if (t.slice(0, 10) !== datum) return;
+      var uur = +t.slice(11, 13); if (uur < van || uur > tot || (isNu && uur < nu.getHours())) return;
+      var kans = v('precipitation_probability', i, 0), temp = v('temperature_2m', i, 5), wind = v('wind_speed_10m', i, 0);
+      var score = kans + v('precipitation', i, 0) * 30 + Math.max(0, wind - 15) * 1.5 + (temp < 0 ? 10 : 0);
+      if (!best || score < best.score) best = { uur: uur, score: score, kans: kans, temp: temp, wind: wind };
+    });
+    return best;
+  }
+
+  root.LCExtra = { besteLoopUur: besteLoopUur, koersboek: koersboek, loadAlert: loadAlert, shoeKm: shoeKm, fmt: fmt, fmtPace: fmtPace };
 })(typeof window !== 'undefined' ? window : this);
