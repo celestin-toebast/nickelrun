@@ -2,7 +2,9 @@
 (function (root) {
   'use strict';
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var W = 640, M = { l: 38, r: 12, t: 16, b: 28 };
+  /* op een telefoon even breed als het scherm tekenen, anders krimpt de tekst mee tot onleesbaar */
+  function breedte() { return Math.max(280, Math.min(640, (root.innerWidth || 640) - 66)); }
+  var M = { l: 38, r: 12, t: 16, b: 28 };
 
   function niceMax(max) {
     if (max <= 0) return 1;
@@ -20,7 +22,7 @@
 
   // data: [{label, value, planned?, tip}]
   function bar(data, o) {
-    o = o || {}; var H = o.height || 230, n = data.length;
+    o = o || {}; var W = breedte(), H = o.height || 230, n = data.length;
     var maxV = 0; data.forEach(function (d) { maxV = Math.max(maxV, d.value || 0, d.planned || 0); });
     var top = niceMax(maxV * 1.05), pw = W - M.l - M.r, ph = H - M.t - M.b, slot = pw / Math.max(1, n);
     var bw = Math.min(24, slot * 0.62), y = function (v) { return M.t + ph - (v / top) * ph; };
@@ -42,7 +44,7 @@
 
   // data: [{label, value|null, tip}]
   function line(data, o) {
-    o = o || {}; var H = o.height || 200, n = data.length;
+    o = o || {}; var W = breedte(), H = o.height || 200, n = data.length;
     var vals = data.map(function (d) { return d.value; }).filter(function (v) { return v !== null && v !== undefined; });
     if (!vals.length) return '<p class="muted small">Nog geen data voor deze grafiek.</p>';
     var lo = Math.floor(Math.min.apply(null, vals) - 1), hi = Math.ceil(Math.max.apply(null, vals) + 1);

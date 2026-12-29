@@ -500,14 +500,14 @@
       var w = Object.assign({}, w0, { baseKm: Math.round(stepsKm(w0.steps, easyMid) * 10) / 10 }), orig = w0.date, ed = edits[orig];
       if (w.type !== 'race' && ed) {
         if (ed.act === 'skip') return;
-        if (ed.act === 'move' && ed.to) { w = Object.assign({}, w, { date: ed.to, dow: (parseYmd(ed.to).getDay() + 6) % 7, id: 'w' + ed.to }); }
-        if (ed.act === 'easy') w = Object.assign(asEasy(w, 1, minKm(spec), 99, 'Rustige loop (aangepast)'), { date: w.date, dow: w.dow, id: w.id });
-        if (ed.act === 'short') {
+        if (ed.to) { w = Object.assign({}, w, { date: ed.to, dow: (parseYmd(ed.to).getDay() + 6) % 7, id: 'w' + ed.to }); }
+        if (ed.act === 'easy' || ed.easy) w = Object.assign(asEasy(w, 1, minKm(spec), 99, 'Rustige loop (aangepast)'), { date: w.date, dow: w.dow, id: w.id });
+        if (ed.act === 'short' || ed.short) {
           var sh = scaleSteps(w.steps, ed.f || 0.67);
           if ((w.type === 'easy' || w.type === 'long') && stepsKm(sh, (P.easySlow + P.easyFast) / 2) < minKm(spec)) sh = asEasy(w, 0, minKm(spec), minKm(spec), '').steps;
           w = Object.assign({}, w, { steps: sh, title: w.title + ' (korter)' });
         }
-        w.edited = ed.act; w.orig = orig;
+        w.edited = ed.act; w.orig = orig; if (ed.act === 'short' || ed.short) w.isShort = true;
       }
       /* zelf gekozen afstand (alleen rustige en lange duurlopen); de grenzen bewaakt de app */
       var kmT = kmEd[orig];
@@ -546,7 +546,7 @@
     return rebuild(plan, spec, todayStr);
   }
   /* een gemiste training die je naar vandaag of later hebt verplaatst (inhalen) */
-  function movedOn(spec, w, todayStr) { var ed = spec.edits && spec.edits[w.orig || w.date]; return !!(ed && ed.act === 'move' && ed.to >= todayStr && ed.to !== w.date); }
+  function movedOn(spec, w, todayStr) { var ed = spec.edits && spec.edits[w.orig || w.date]; return !!(ed && ed.to && ed.to >= todayStr && ed.to !== w.date); }
   /* Bouwt alle weken vanaf de huidige opnieuw op met een gewijzigde spec. Voorbije dagen blijven zoals ze waren. */
   function rebuild(plan, spec, todayStr) {
     var today = parseYmd(todayStr), cur = currentWeekIdx(plan, todayStr);
@@ -574,7 +574,13 @@
     return Object.assign({}, plan, { spec: spec, raceDate: spec.raceDate, weeks: weeks });
   }
   function cloneSpec(plan) { return JSON.parse(JSON.stringify(plan.spec)); }
-  /* Eén training aanpassen. act: 'move' (to = datum in dezelfde week), 'easy', 'short', 'skip', of null = terug naar het origineel.
+  /* datum van een training vastleggen; andere aanpassingen (rustig, korter) blijven staan */
+  function setDate(spec, orig, date) {
+    var e = Object.assign({}, spec.edits[orig] || { act: 'move' });
+    if (date !== orig) e.to = date; else delete e.to;
+    if (!e.to && e.act === 'move') delete spec.edits[orig]; else spec.edits[orig] = e;
+  }
+  /* Eén training aanpassen. act: 'move' (to = datum in dezelfde week), 'easy', 'short', 'skip', 'unskip' = overgeslagen training terug, of null = terug naar het origineel.
      Verplaatsen naar een dag waar al een training staat, wisselt de twee om. */
   function editWorkout(plan, orig, act, to, todayStr) {
     var spec = cloneSpec(plan); spec.edits = spec.edits || {};
@@ -586,20 +592,84 @@
       delete spec.extras[orig];
       return rebuild(plan, spec, todayStr);
     }
-    if (!act) { delete spec.edits[orig]; if (spec.kmEdits) delete spec.kmEdits[orig]; return rebuild(plan, spec, todayStr); }
+    var all = []; plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
+    var me = all.find(function (w) { return !w.extra && (w.orig || w.date) === orig; }), ed = spec.edits[orig], from = me ? me.date : (ed && ed.to) || orig;
+    /* wie staat er op die dag? die ruilt mee naar de dag die vrijkomt */
+    function moveTo(to) {
+      var other = all.find(function (w) { return w.date === to && w !== me; });
+      if (other && other.type === 'race') throw new Error('Op die dag staat de wedstrijd.');
+      if (other && from < todayStr) throw new Error('Op die dag staat al een training.');
+      if (other && other.extra) { spec.extras[from] = spec.extras[to]; delete spec.extras[to]; }
+      else if (other) setDate(spec, other.orig || other.date, from);
+      setDate(spec, orig, to);
+    }
+    if (act === 'unskip') {
+      if (!ed || ed.act !== 'skip') return plan;
+      if (from < todayStr) throw new Error('Die dag is al voorbij.');
+      if (all.some(function (w) { return w.date === from; })) throw new Error('Op die dag staat nu een andere training. Verplaats die eerst.');
+      if (ed.was) ed.act = ed.was; else if (ed.to) ed.act = 'move'; else delete spec.edits[orig];
+      if (spec.edits[orig]) delete spec.edits[orig].was;
+      return rebuild(plan, spec, todayStr);
+    }
+    if (!act) {
+      if (spec.kmEdits) delete spec.kmEdits[orig];
+      // de oude dag is al voorbij (ingehaalde training): op de nieuwe dag laten staan, anders verdwijnt hij
+      if (from !== orig && orig >= todayStr) moveTo(orig);
+      if (spec.edits[orig]) { if (spec.edits[orig].to) spec.edits[orig] = { act: 'move', to: spec.edits[orig].to }; else delete spec.edits[orig]; }
+      return rebuild(plan, spec, todayStr);
+    }
     if (act === 'move') {
       if (to < todayStr) throw new Error('Verplaatsen kan alleen naar vandaag of later.');
-      var all = []; plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); });
-      var me = all.find(function (w) { return (w.orig || w.date) === orig; });
-      var other = all.find(function (w) { return w.date === to && w.type !== 'race'; });
-      if (all.some(function (w) { return w.date === to && w.type === 'race'; })) throw new Error('Op die dag staat de wedstrijd.');
-      if (other && me) {
-        var oo = other.orig || other.date, back = me.date;
-        if (back === oo) delete spec.edits[oo]; else spec.edits[oo] = Object.assign({}, spec.edits[oo] && spec.edits[oo].act !== 'move' ? spec.edits[oo] : {}, { act: 'move', to: back });
-      }
-      if (to === orig) delete spec.edits[orig]; else spec.edits[orig] = { act: 'move', to: to };
-    } else spec.edits[orig] = { act: act, f: act === 'short' ? 0.67 : undefined };
+      moveTo(to);
+      return rebuild(plan, spec, todayStr);
+    }
+    var nw = { act: act }; if (ed && ed.to) nw.to = ed.to;
+    if (act === 'short') nw.f = 0.67; else if (ed && ed.f) nw.f = ed.f;
+    if (ed && (ed.act === 'easy' || ed.easy)) nw.easy = true;
+    if (ed && (ed.act === 'short' || ed.short)) nw.short = true;
+    if (act === 'skip' && ed && ed.act !== 'skip') nw.was = ed.act;
+    spec.edits[orig] = nw;
     return rebuild(plan, spec, todayStr);
+  }
+  /* Overgeslagen trainingen die nog terug te zetten zijn: [{ orig, date }] */
+  function skipped(plan, todayStr) {
+    var eds = (plan.spec && plan.spec.edits) || {}, out = [];
+    Object.keys(eds).forEach(function (o) { var d = eds[o].to || o; if (eds[o].act === 'skip' && d >= todayStr) out.push({ orig: o, date: d }); });
+    return out;
+  }
+  /* Op een andere dag gelopen dan gepland: de training op de dag van die loop zetten, zodat hij als gedaan telt.
+     runDate ligt vóór vandaag (voor vandaag zelf volstaat verplaatsen). Alleen binnen dezelfde week. */
+  function linkRun(plan, orig, runDate, todayStr) {
+    if (runDate >= todayStr) return editWorkout(plan, orig, 'move', runDate, todayStr);
+    var spec = cloneSpec(plan); spec.edits = spec.edits || {};
+    var weeks = plan.weeks.map(function (wk) {
+      var me = wk.workouts.find(function (w) { return !w.extra && w.type !== 'race' && (w.orig || w.date) === orig; }); if (!me) return wk;
+      if (runDate < wk.start || runDate > ymd(addDays(parseYmd(wk.start), 6))) throw new Error('Koppelen kan alleen binnen dezelfde week.');
+      if (wk.workouts.some(function (w) { return w.date === runDate; })) throw new Error('Op die dag staat al een training.');
+      var was = me.date; setDate(spec, orig, runDate); if (spec.edits[orig]) spec.edits[orig].from = was;
+      return withDate(wk, me, { date: runDate, orig: orig, linked: was });
+    });
+    return Object.assign({}, plan, { spec: spec, weeks: weeks });
+  }
+  function unlinkRun(plan, orig, todayStr) {
+    var spec = cloneSpec(plan); spec.edits = spec.edits || {};
+    var weeks = plan.weeks.map(function (wk) {
+      var me = wk.workouts.find(function (w) { return w.linked && (w.orig || w.date) === orig; }); if (!me) return wk;
+      if (wk.workouts.some(function (w) { return w.date === me.linked; })) throw new Error('Op de oude dag staat nu een andere training.');
+      if (spec.edits[orig]) delete spec.edits[orig].from;
+      setDate(spec, orig, me.linked);
+      return withDate(wk, me, { date: me.linked, linked: undefined });
+    });
+    return Object.assign({}, plan, { spec: spec, weeks: weeks });
+  }
+  function withDate(wk, me, ch) {
+    var nw = Object.assign({}, me, ch, { dow: (parseYmd(ch.date).getDay() + 6) % 7, id: 'w' + ch.date }); if (!nw.linked) delete nw.linked;
+    return Object.assign({}, wk, { workouts: wk.workouts.map(function (w) { return w === me ? nw : w; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }) });
+  }
+  /* valt er in de week vanaf deze maandag een rustige periode, blessure of rust? */
+  function calmWeek(plan, mon) {
+    var end = ymd(addDays(parseYmd(mon), 6));
+    return ((plan.spec && plan.spec.periods) || []).some(function (p) { return p.from <= end && (!p.to || p.to >= mon); });
   }
   /* afstand van één training zelf kiezen (km = null: terug naar het schema) */
   function editKm(plan, orig, km, todayStr) {
@@ -919,7 +989,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

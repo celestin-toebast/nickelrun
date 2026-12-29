@@ -6,7 +6,7 @@
   var API = 'https://intervals.icu/api/v1/athlete/0';
   var K_KEY = 'sr:icu:key', K_ON = 'sr:icu:on';
   var PREFIX = 'sr-';
-  var busy = false;
+  var busy = false, again = null;
 
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* geen opslag */ } return null; }
   function key() { return ls(K_KEY) || ''; }
@@ -96,6 +96,15 @@
      alleen dan stuurt Intervals.icu hem opnieuw naar Garmin (bijwerken op dezelfde plek doet dat niet). */
   /* extra: geplande fietsritten { id, date, type, name, text }, met een eigen kenmerk naast de looptrainingen */
   function sync(plan, todayYmd, extra) {
+    if (busy && plan) again = [plan, todayYmd, extra]; // straks opnieuw, met de nieuwste stand
+    return run(plan, todayYmd, extra).then(function (r) {
+      if (!r || !again) return r;
+      var a = again; again = null; return sync(a[0], a[1], a[2]).then(function (r2) { return r2 || r; });
+    }, function (e) { again = null; throw e; });
+  }
+  /* geen schema meer: alles wat we vanaf vandaag hebben klaargezet weghalen */
+  function clear(todayYmd) { return sync({ weeks: [], paces: {} }, todayYmd, []); }
+  function run(plan, todayYmd, extra) {
     if (!plan) return Promise.reject(new Error('Geen schema'));
     if (!configured()) return Promise.reject(new Error('Geen API-sleutel ingesteld'));
     if (busy) return Promise.resolve(null);
@@ -107,6 +116,9 @@
       if (x.date > last) last = x.date;
     });
     var keep = {}; evs.forEach(function (e) { keep[e.external_id] = 1; });
+    // ruim verder kijken dan dit schema: van een eerder, langer schema kan er later nog van alles staan
+    var ver = todayYmd.split('-'), eind = new Date(+ver[0] + 1, ver[1] - 1, +ver[2]), grens = eind.getFullYear() + '-' + pad(eind.getMonth() + 1) + '-' + pad(eind.getDate());
+    if (last < grens) last = grens;
     var sent = sentMap(), fresh = [], del = [], stale = 0;
     return ensureThreshold(plan).then(function (t) {
       thr = t;
@@ -207,6 +219,6 @@
   function setKey(v) { ls(K_KEY, v ? String(v).trim() : null); ls(K_SENT, null); if (!v) ls(K_ON, null); }
   function disconnect() { ls(K_KEY, null); ls(K_ON, null); ls(K_SENT, null); }
 
-  var api = { renameActivity: renameActivity, namesOn: namesOn, setNames: setNames, listRuns: listRuns, listRides: listRides, toAct: toAct, configured: configured, wanted: wanted, sync: sync, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
+  var api = { renameActivity: renameActivity, namesOn: namesOn, setNames: setNames, listRuns: listRuns, listRides: listRides, toAct: toAct, configured: configured, wanted: wanted, sync: sync, clear: clear, test: test, setKey: setKey, disconnect: disconnect, workoutText: workoutText, toEvent: toEvent };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCIcu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

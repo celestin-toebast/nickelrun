@@ -67,9 +67,10 @@
       }
     } catch (e) { toast('Opgeslagen gegevens konden niet worden geladen; je begint met een lege app.'); }
     if (data.profile) S.profile = Object.assign(S.profile, data.profile);
+    S.best = (S.profile.mascot && S.profile.mascot.best) || 0; // langste reeks volle weken zoals hij is opgeslagen
     S.plan = data.plan; S.acts = data.acts.sort(function (a, b) { return a.start - b.start; });
   }
-  function localSave() { try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); if (window.NRCloud) window.NRCloud.touch(); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
+  function localSave() { if (window.NRCloud && window.NRCloud.state.reloading) return; try { localStorage.setItem(LS_KEY, JSON.stringify({ profile: S.profile, plan: S.plan, acts: S.acts })); if (window.NRCloud) window.NRCloud.touch(); } catch (e) { toast('Opslaan in deze browser lukt niet (opslag vol of geblokkeerd).'); } }
   async function persist(what) {
     what = what || {}; if (S.demo) return;
     if (what.plan) setTimeout(function () { calSync(false); icuSync(false); }, 50);
@@ -91,12 +92,15 @@
       }
     }
   }
+  /* geeft false als het account niet gewist kon worden; dan blijft alles staan (anders komt het bij de volgende keer openen gewoon terug) */
   async function wipeAll() {
+    if (window.NRCloud && window.NRCloud.state.on && !(await window.NRCloud.wipe())) return false;
     var months = Array.from(new Set(S.acts.map(monthKey)));
     S.acts = []; S.plan = null; S.profile = { name: '', maxHr: null, restHr: null, race: null };
     if (Store.kind === 'cloud') {
       try { var c = col(); await c.doc('profile').delete(); await c.doc('plan').delete(); for (var i = 0; i < months.length; i++) await c.doc('acts_' + months[i]).delete(); } catch (e) { toast('Niet alles kon worden gewist.'); }
     } else { try { localStorage.removeItem(LS_KEY); } catch (e) { /* niets */ } }
+    return true;
   }
 
   /* ---------- importeren ---------- */
@@ -113,6 +117,10 @@
         else if (/\.csv$/.test(low)) found = found.concat(F.parseCsv(await getText()));
         else if (/\.json$/.test(low) && depth === 0) {
           var j = JSON.parse(await getText());
+          if (j && j.app === 'nickelrun' && j.data) { // volledige back-up van dit toestel: eerst vragen, dan terugzetten
+            var kern = JSON.parse(j.data['loopcoach:v1'] || 'null'); if (!kern || !kern.profile) throw new Error('geen NickelRun-back-up');
+            S.restore = j; S.confirm = 'restore'; S.tab = 'instellingen'; return;
+          }
           if (!j || (!j.acts && !j.plan && !j.profile)) throw new Error('geen NickelRun-back-up');
           restored = { profile: j.profile || null, plan: j.plan || null };
           found = found.concat((j.acts || []).filter(function (x) { return x && x.start && x.dist; }));
@@ -175,18 +183,24 @@
     var I = window.LCIcu; if (!I || S.demo || !I.configured() || S.busyIcu) return;
     S.busyIcu = true; if (interactive) toast('Runs ophalen uit Intervals.icu…');
     try {
+      await cloudFirst(); if (window.NRCloud && window.NRCloud.state.reloading) return;
       var t = today(), last = null; try { last = localStorage.getItem(K_IMP); } catch (e) { /* geen opslag */ }
       var from = last ? E.ymd(E.addDays(E.parseYmd(last), -3)) : E.ymd(E.addDays(E.parseYmd(t), -120));
-      var list = await I.listRuns(from, t), found = [], detail = 0;
+      var list = await I.listRuns(from, t), found = [], detail = 0, open = 0, tried = {};
+      try { tried = JSON.parse(localStorage.getItem('sr:icu:tried') || '{}') || {}; } catch (e) { tried = {}; }
+      var recent = E.ymd(E.addDays(E.parseYmd(t), -3));
       for (var i = 0; i < list.length; i++) {
         var quick = await I.toAct(list[i], false), have = null;
         for (var k = 0; k < S.acts.length; k++) if (E.isDuplicate(S.acts[k], quick)) { have = S.acts[k]; break; }
         var needs = !have || !have.laps || !Object.keys(have.bests || {}).length;
+        if (needs && tried[list[i].id] && E.actYmd(quick) < recent) needs = false; // al eens geprobeerd: er is niet meer
+        if (needs && detail >= 40) open++;
         // detail (beste inspanningen en rondes) alleen voor runs die het nog missen, en hooguit 40 per keer
-        found.push(needs && detail < 40 ? (detail++, await I.toAct(list[i], true)) : quick);
+        if (needs && detail < 40) { detail++; tried[list[i].id] = 1; found.push(await I.toAct(list[i], true)); } else found.push(quick);
       }
       var res = mergeActs(found);
-      try { localStorage.setItem(K_IMP, t); } catch (e) { /* geen opslag */ }
+      // nog runs zonder details over? dan de volgende keer weer vanaf hetzelfde punt
+      try { localStorage.setItem('sr:icu:tried', JSON.stringify(tried)); if (!open) localStorage.setItem(K_IMP, t); } catch (e) { /* geen opslag */ }
       if (res.added + res.upgraded > 0) {
         await persist({ months: res.months });
         if (S.plan) { var r = E.adaptPlan(S.plan, S.acts, S.profile, t); if (r.changes.length) { S.plan = r.plan; S.notes = r.changes; await persist({ plan: true }); } }
@@ -194,16 +208,25 @@
       if (res.added) { var rn = await icuRename(false); if (rn) res.renamed = rn; }
       var nb = await bkImport(t); if (nb && !res.added) toast(nb + (nb === 1 ? ' nieuwe rit' : ' nieuwe ritten') + ' uit Intervals.icu.');
       if (res.added || (interactive && !nb)) toast(res.added ? res.added + ' nieuwe run' + (res.added === 1 ? '' : 's') + ' uit Intervals.icu' + (res.upgraded ? ', ' + res.upgraded + ' aangevuld' : '') + '.' : res.upgraded ? res.upgraded + ' runs aangevuld met details.' : 'Geen nieuwe runs gevonden.');
-      render();
+      softRender();
     } catch (e) { if (interactive) toast('Ophalen mislukt: ' + (e && e.message || 'fout')); }
-    S.busyIcu = false;
+    finally { S.busyIcu = false; }
   }
+  /* eerst de nieuwste stand uit het account, dan pas zelf iets opslaan: anders vraagt de app onnodig welke gegevens je wilt houden */
+  function cloudFirst() { var N = window.NRCloud; return N && N.fresh && !S.demo ? withTimeout(N.fresh(), 8000) : Promise.resolve(); }
 
   /* ---------- downloaden ---------- */
   async function browserSave(filename, data) {
     try {
       var type = /\.zip$/.test(filename) ? 'application/zip' : /\.ics$/.test(filename) ? 'text/calendar' : /\.json$/.test(filename) ? 'application/json' : 'application/octet-stream';
       var blob = data instanceof Blob ? data : new Blob([data], { type: type });
+      // iPhone en Android: het deelmenu, want vanaf het beginscherm is er geen downloadmap te zien
+      if (navigator.canShare && window.matchMedia && matchMedia('(pointer: coarse)').matches) {
+        var file = new File([blob], filename, { type: type });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; /* anders gewoon downloaden */ }
+        }
+      }
       var url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
@@ -264,15 +287,15 @@
   function calSync(interactive) {
     var G = window.LCGcal; if (!G || S.demo || !G.configured() || !G.wanted()) return Promise.resolve();
     if (!S.plan) { return Promise.resolve(); }
-    CAL.state = 'bezig'; CAL.msg = ''; if (S.tab === 'instellingen') render();
+    CAL.state = 'bezig'; CAL.msg = ''; if (S.tab === 'instellingen') softRender();
     return G.sync(S.plan, today(), { interactive: !!interactive, time: calTime(), rides: bkPlanned() }).then(function (c) {
       if (!c) return;
       CAL.state = 'ok'; CAL.msg = 'Agenda bijgewerkt: ' + c.created + ' nieuw, ' + c.updated + ' gewijzigd, ' + c.deleted + ' verwijderd.';
       if (interactive || c.created + c.updated + c.deleted > 0) toast(CAL.msg);
-      if (S.tab === 'instellingen') render();
+      if (S.tab === 'instellingen') softRender();
     }, function (e) {
       CAL.state = 'fout'; CAL.msg = 'Agenda niet bijgewerkt: ' + (e && e.message || 'fout') + '. Tik op Nu synchroniseren.';
-      toast(CAL.msg); if (S.tab === 'instellingen') render();
+      toast(CAL.msg); if (S.tab === 'instellingen') softRender();
     });
   }
   function calCard() {
@@ -293,16 +316,16 @@
     var I = window.LCIcu; if (!I || S.demo || !S.plan) return Promise.resolve();
     if (!I.configured()) { if (interactive) { S.tab = 'instellingen'; render(); toast('Vul eerst je Intervals.icu-API-sleutel in.'); } return Promise.resolve(); }
     if (!interactive && !I.wanted()) return Promise.resolve();
-    ICU.state = 'bezig'; ICU.msg = ''; if (S.tab === 'instellingen') render();
+    ICU.state = 'bezig'; ICU.msg = ''; if (S.tab === 'instellingen') softRender();
     return I.sync(S.plan, today(), bkPlanned()).then(function (c) {
       if (!c) return;
       ICU.state = 'ok'; ICU.msg = (c.changed ? c.changed + ' trainingen (opnieuw) naar Intervals.icu gestuurd' : 'Intervals.icu was al bij') + (c.deleted ? ', ' + c.deleted + ' oude weggehaald' : '') + '. De komende week gaat door naar Garmin.' +
         (c.threshold && c.threshold.set ? ' Drempeltempo ingesteld in Intervals.icu, zodat de tempodoelen op je horloge komen.' : c.threshold && c.threshold.missing ? ' Let op: geen sportinstellingen voor Hardlopen gevonden in Intervals.icu; stel daar een drempeltempo in, anders komen er geen tempodoelen op je horloge.' : '');
       if (interactive) toast(ICU.msg);
-      if (S.tab === 'instellingen') render();
+      if (S.tab === 'instellingen') softRender();
     }, function (e) {
       ICU.state = 'fout'; ICU.msg = 'Intervals.icu niet bijgewerkt: ' + (e && e.message || 'fout') + '.';
-      toast(ICU.msg); if (S.tab === 'instellingen') render();
+      toast(ICU.msg); if (S.tab === 'instellingen') softRender();
     });
   }
   /* geplande training ↔ gelopen run (laatste 7 dagen): run de naam van de training geven */
@@ -530,7 +553,7 @@
       var ws = core(ann.weeks[i].workouts), full = ws.length && ws.every(function (w) { return w.state === 'done' || w.state === 'partial'; });
       if (full) { run++; if (run > best) best = run; } else if (i < cur) run = 0;
     }
-    if (best > (m.best || 0)) { m.best = best; persist({ profile: true }); }
+    if (best > (m.best || 0)) m.best = best; // opslaan gebeurt in mcNew, niet tijdens het tekenen van het scherm
     var dates = nkAllStickers(ann, t).map(function (x) { return x.date; });
     var ctx = { lvl: lv.n, best: m.best || 0, km: nkTotalKm(t), runs: dates.length, opened: m.opened }, have = M.owned(ctx);
     return { lv: lv, m: m, have: have, chests: M.chests(dates, m.opened), ctx: ctx };
@@ -589,7 +612,7 @@
       var src = u.it.src, left = src === 'lvl' ? u.left + (u.left === 1 ? ' level' : ' levels') : src === 'km' ? kmS(u.left) + ' km' : src === 'runs' ? u.left + (u.left === 1 ? ' training' : ' trainingen') : u.left + (u.left === 1 ? ' week' : ' weken') + ' alles doen';
       L.push('Nog ' + left + ' tot ' + u.it.name.toLowerCase() + '!');
     });
-    var wk = ann.weeks[E.currentWeekIdx(S.plan, t)];
+    var wk = ann.weeks[liveWeek(S.plan, t)];
     if (wk && core(wk.workouts).length) { var d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, n = core(wk.workouts).length; L.push(d >= n ? 'Je week is vol. Wat een topper! 🏆' : 'Nog ' + (n - d) + (n - d === 1 ? ' training' : ' trainingen') + ' deze week. Samen halen we het!'); }
     L.push('Zullen we gaan lopen?' + (nm ? ' Hup ' + nm + '!' : ''), 'Rustig is het nieuwe snel. 🐢', 'Ik ben level ' + c.lv.n + '. Dankzij jou! 💛');
     return L;
@@ -646,7 +669,7 @@
   function mcNew(ann, t) {
     var c = mcCtx(ann, t), ids = Object.keys(c.have), prev = c.m.seen, fresh = [];
     if (prev) fresh = ids.filter(function (id) { return prev.indexOf(id) < 0; });
-    if (!prev || fresh.length) { c.m.seen = ids; persist({ profile: true }); }
+    if (!prev || fresh.length || (c.m.best || 0) !== S.best) { S.best = c.m.best || 0; c.m.seen = ids; persist({ profile: true }); }
     return fresh.map(function (id) { return window.NRMascot.BY[id].name; });
   }
   function nkXp(ann, t) {
@@ -722,12 +745,12 @@
     var extra = {};
     S.acts.forEach(function (a) { var d = E.actYmd(a); if (a.sport === 'run' && d >= since && d <= t && !planned[d] && (!S.plan.created || d >= S.plan.created)) extra[d] = 1; });
     Object.keys(extra).sort().forEach(function (d) { reasons.push('Op ' + fmtD(d, { weekday: 'long' }) + ' liep je, maar dat was een rustdag.'); });
-    var cw = ann.weeks[E.currentWeekIdx(S.plan, t)];
+    var cw = ann.weeks[liveWeek(S.plan, t)];
     if (cw && cw.plannedKm > 0 && cw.actualKm > cw.plannedKm * 1.1 + 1) reasons.push('Deze week zit je al op ' + kmS(cw.actualKm) + ' km, het plan is ' + kmS(cw.plannedKm) + ' km.');
     return reasons;
   }
   function weekGoalCard(ann, t) {
-    var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk || !core(wk.workouts).length) return '';
+    var cur = liveWeek(S.plan, t), wk = ann.weeks[cur]; if (!wk || !core(wk.workouts).length) return '';
     var n = core(wk.workouts).length, d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, left = n - d;
     var streak = nkStreak(ann, cur) + (left === 0 ? 1 : 0), pk = wk.plannedKm || 0, ak = wk.actualKm || 0, pct = pk > 0 ? Math.min(100, Math.round(ak / pk * 100)) : 0;
     var dots = core(wk.workouts).map(function (w, i) { return '<span class="dot' + (i < d ? ' on' : '') + '">✓</span>'; }).join('');
@@ -939,16 +962,33 @@
     for (var i = 0; i < 7; i++) { var dd = E.ymd(E.addDays(mon, i)); if (dd >= t && dd !== w.date) out.push({ d: dd, i: i, taken: taken[dd] }); }
     return out;
   }
+  /* op een andere dag gelopen dan gepland: die loop alsnog als deze training laten tellen */
+  function linkCtl(w, t) {
+    var orig = w.orig || w.date;
+    if (w.linked) return '<div class="sec"><div class="small muted" style="margin:0 0 6px">Stond gepland op ' + esc(fmtD(w.linked, { weekday: 'long' })) + '; je hebt deze loop eraan gekoppeld.</div><button class="btn" data-a="wo-unlink" data-o="' + orig + '">Koppeling weghalen</button></div>';
+    if (w.actual || w.extra || w.type === 'race' || !w.state) return '';
+    var mon = E.mondayOf(E.parseYmd(w.date)), byD = runsByDay(), bezet = {}, k = '';
+    S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (x) { bezet[x.date] = 1; }); });
+    for (var i = 0; i < 7; i++) {
+      var d = E.ymd(E.addDays(mon, i)), km = (byD[d] || []).reduce(function (s, a) { return s + a.dist / 1000; }, 0);
+      if (d < t && km && !bezet[d]) k += '<button type="button" class="btn" data-a="wo-link" data-o="' + orig + '" data-to="' + d + '">' + esc(fmtD(d, { weekday: 'long' })) + ' · ' + kmS(km) + ' km</button>';
+    }
+    return k ? '<div class="sec"><div class="sh">Op een andere dag gelopen?</div><div class="small muted" style="margin:0 0 6px">Tik op je loop, dan telt die als deze training:</div><div class="row">' + k + '</div></div>' : '';
+  }
+  function woLink(orig, to) {
+    try { S.plan = to ? E.linkRun(S.plan, orig, to, today()) : E.unlinkRun(S.plan, orig, today()); } catch (e) { toast(e.message); return; }
+    persist({ plan: true }); render(); toast(to ? 'Gekoppeld: je loop telt nu als deze training.' : 'Koppeling weggehaald.'); if (to) setTimeout(nkCelebrate, 1500);
+  }
   function editCtl(w) {
-    var t = today();
+    var t = today(), L0 = linkCtl(w, t);
     if (canCatchUp(w, t)) {
       var fd = freeDays(w, t).filter(function (x) { return !x.taken; });
-      if (!fd.length) return '';
-      return '<div class="sec"><div class="sh">Gemist? Haal hem in</div><div class="small muted" style="margin:0 0 6px">Op een vrije dag later deze week:</div><div class="days">' +
+      if (!fd.length) return L0;
+      return L0 + '<div class="sec"><div class="sh">Gemist? Haal hem in</div><div class="small muted" style="margin:0 0 6px">Op een vrije dag later deze week:</div><div class="days">' +
         fd.map(function (x) { return '<button type="button" data-a="wo-edit" data-o="' + (w.orig || w.date) + '" data-x="move" data-to="' + x.d + '">' + esc(x.d === t ? 'Vandaag' : E.DOW[x.i] + ' ' + E.parseYmd(x.d).getDate()) + '</button>'; }).join('') + '</div></div>';
     }
-    if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return '';
-    var orig = w.orig || w.date, mon = E.mondayOf(E.parseYmd(w.date)), h = '';
+    if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return L0;
+    var orig = w.orig || w.date, mon = E.mondayOf(E.parseYmd(w.date)), h = L0;
     var days = '';
     for (var i = 0; i < 7; i++) {
       var dd = E.ymd(E.addDays(mon, i));
@@ -964,10 +1004,10 @@
     }
     if (!w.period) {
       if (w.edited !== 'easy' && w.type !== 'easy') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="easy">Maak rustig</button>';
-      if (w.edited !== 'short') h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
+      if (!w.isShort) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="short">Korter (2/3)</button>';
     }
     h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="skip">Overslaan</button>';
-    if (w.edited || w.kmSet) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
+    if (w.kmSet || w.isShort || (w.edited && (w.edited !== 'move' || orig >= t))) h += '<button class="btn" data-a="wo-edit" data-o="' + orig + '" data-x="">Origineel terug</button>';
     h += '</div>' + kmCtl(w, orig);
     if (days) h += '<div class="small muted" style="margin:10px 0 6px">Verplaatsen naar (staat daar al een training, dan wisselen ze om):</div><div class="days">' + days + '</div>';
     return h + '</div>';
@@ -981,7 +1021,7 @@
     if (quiet) { document.querySelectorAll('#view details.tl[data-k="wo-' + d + '"],#view details.tl[data-k="wo-' + orig + '"]').forEach(function (x) { x.open = false; }); }
     else if (act === 'move') { var mv = document.querySelector('#view details[data-k="wo-' + d + '"]'); if (mv) mv.scrollIntoView({ block: 'center' }); }
     if (act === 'move') S.exAdd = null;
-    toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen.' }[act] || 'Training staat weer zoals in het schema.');
+    toast({ move: 'Training verplaatst.', easy: 'Training is nu een rustige loop.', short: 'Training ingekort.', skip: 'Training overgeslagen. In de kalender kun je hem terugzetten.', unskip: 'Training staat er weer.' }[act] || 'Training staat weer zoals in het schema.');
   }
 
   /* ---------- blessure of rustiger aan ---------- */
@@ -1036,9 +1076,15 @@
     if (ov && wk.plannedKm > wk.targetKm * 1.1) h += '<div class="notice" style="margin:8px 0"><b class="k">Let op</b>Met deze dagen kom je op ' + kmS(wk.plannedKm) + ' km, meer dan het weekdoel van ' + kmS(wk.targetKm) + ' km. De lange duurloop is daarvoor korter gemaakt. Laat liever een dag vallen als je het rustig wilt opbouwen.</div>';
     return h + '<p class="muted small" style="margin:6px 0 10px">Tik op een dag om hem aan of uit te zetten, en kies daaronder de dag van de lange duurloop. Alleen deze week wordt opnieuw ingedeeld, het volume blijft gelijk.</p></div>';
   }
+  /* loopdagen van een week zoals ze in de knoppen staan (zonder zelf toegevoegde extra loopjes) */
+  function weekDays(plan, wk, ov) {
+    if (ov) return ov.days.slice();
+    var l = core(wk.workouts).map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
+    return l.length ? l : plan.spec.days.slice();
+  }
   function toggleWeekDay(w, d) {
     var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
-    var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
+    var days = weekDays(plan, wk, ov);
     var i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d);
     if (days.length < 2) { toast('Minimaal 2 loopdagen per week.'); return; }
     if (days.length > 6) { toast('Maximaal 6 loopdagen per week, je hebt rust nodig.'); return; }
@@ -1050,7 +1096,7 @@
   }
   function setWeekLong(w, d) {
     var plan = S.plan, wk = plan.weeks[w], ov = plan.spec.weekDays && plan.spec.weekDays[w];
-    var days = ov ? ov.days.slice() : wk.workouts.map(function (x) { return (E.parseYmd(x.date).getDay() + 6) % 7; });
+    var days = weekDays(plan, wk, ov);
     if (days.indexOf(d) < 0) days.push(d);
     S.plan = E.setWeekDays(plan, w, days, d, today(), isNikki()); S.openWk = w; S.keepOpen = { from: 'wkedit-' + w, to: 'wkedit-' + w };
     persist({ plan: true }); render();
@@ -1184,7 +1230,7 @@
   function bkRuns() { var all = []; S.plan.weeks.forEach(function (wk) { all = all.concat(wk.workouts); }); return all; }
   function bkWeek(mon, t) {
     if (!bkOn()) return [];
-    var c = bk(), calm = !!E.activePeriod(S.plan, t);
+    var c = bk(), calm = E.calmWeek(S.plan, mon);
     return B.week(c, mon, bkRuns(), calm).map(function (r) {
       var min = B.onDay(c.rides, r.date).reduce(function (s, x) { return s + x.dur / 60; }, 0);
       r.done = min >= r.mins * 0.6; r.past = r.date < t; return r;
@@ -1312,11 +1358,28 @@
   }
 
   /* ---------- Vandaag ---------- */
+  /* nummer van de week waar vandaag in valt; -1 als het schema nog moet beginnen of al voorbij is */
+  function liveWeek(plan, t) {
+    var i = E.currentWeekIdx(plan, t), wk = plan.weeks[i];
+    return wk && t >= wk.start && t <= E.ymd(E.addDays(E.parseYmd(wk.start), 6)) ? i : -1;
+  }
+  /* het schema is klaar: hoe ging de wedstrijd, en door naar een nieuw schema */
+  function finishedCard(ann) {
+    var race = null; ann.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.type === 'race') race = w; }); });
+    var goal = ann.spec.goalTime, G = E.GOALS[ann.spec.goal], h = '<div class="card today-card t-race"><div class="tag">Schema klaar</div><h2 class="hero">Je ' + esc(ann.goalLabel) + ' zit erop 🎉</h2>';
+    // alleen de loop die echt de wedstrijd was (juiste afstand), niet het inlopen erbij
+    var a = race && G && S.acts.filter(function (x) { return x.sport === 'run' && E.actYmd(x) === race.date && Math.abs(x.dist - G.dist) <= G.dist * 0.04; })[0];
+    if (a) {
+      var pace = a.dur / (a.dist / 1000), v = goal ? Math.round(a.dur - goal) : 0;
+      h += '<p class="heromet"><b>' + E.fmtTime(a.dur) + '</b> · ' + E.fmtPace(pace) + '/km</p>' + (goal ? '<p class="small" style="margin:0 0 8px">' + (v <= 0 ? 'Je doel van ' + E.fmtTime(goal) + ' is gehaald.' : E.fmtTime(v) + ' boven je doel van ' + E.fmtTime(goal) + '.') + '</p>' : '');
+    }
+    return h + '<p class="muted" style="margin:0 0 10px">Neem eerst een rustige week. Kies daarna een nieuw doel; je XP, stickers en mascotte blijven bewaard.</p><button class="btn primary" data-a="goto-new">Nieuw schema maken</button></div>';
+  }
   function viewOverview() {
-    if (!S.acts.length) return xmasBanner() + viewWelcome();
+    if (!S.acts.length && !S.plan) return xmasBanner() + viewWelcome();
     var t = today(), ann = S.plan ? E.annotate(S.plan, S.acts, t) : null;
     var weekly = E.weeklySeries(S.acts, S.profile, t, 12), cur = weekly[weekly.length - 1];
-    var ci = S.plan ? E.currentWeekIdx(S.plan, t) : -1, curWk = ann && ci >= 0 ? ann.weeks[ci] : null;
+    var ci = S.plan ? liveWeek(S.plan, t) : -1, klaar = S.plan && ci < 0 && t > S.plan.raceDate, curWk = ann && ci >= 0 ? ann.weeks[ci] : null;
     var nm = S.profile.name ? esc(S.profile.name.split(' ')[0]) : '';
     var h = xmasBanner();
     var pk = curWk ? curWk.plannedKm || 0 : 0, doneN = 0, allN = 0;
@@ -1327,7 +1390,7 @@
     if (ann) h += nkCards(ann, t, 'foei');
     h += loadCard(weekly, curWk, t);
     var ap = S.plan && E.activePeriod(S.plan, t);
-    if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk in Kalender</button></div>';
+    if (ap) h += '<div class="notice"><b class="k">' + esc(E.PERIOD[ap.mode].label) + '</b>' + (ap.from > t ? 'vanaf ' + esc(fmtD(ap.from, { day: 'numeric', month: 'long' })) + ', ' : '') + (ap.to ? 'tot en met ' + esc(fmtD(ap.to, { day: 'numeric', month: 'long' })) : 'tot je weer fit bent') + '. <button class="btn" style="padding:2px 10px" data-a="tab" data-t="schema">Bekijk in Kalender</button></div>';
 
     if (!ann) {
       h += '<div class="card today-card"><div class="tag">Schema</div><h2 class="hero">Nog geen trainingsschema</h2><p class="muted">Kies een doel en een datum; het schema wordt afgestemd op wat je nu loopt.</p><button class="btn primary" data-a="tab" data-t="schema">Schema maken</button></div>';
@@ -1337,7 +1400,8 @@
       if (tw) {
         h += '<div class="card today-card t-' + esc(tw.type) + '"><div class="tag">Vandaag</div><div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start"><h2 class="hero">' + esc(tw.title) + '</h2>' + stIco(tw) + '</div>' +
           '<p class="heromet"><b>' + kmS(tw.km) + ' km</b> · ' + esc(TYPE_LABEL[tw.type] || '') + '</p>' + wxSlot(tw) + woBody(tw) + '</div>';
-      } else {
+      } else if (klaar) h += finishedCard(ann);
+      else {
         var kr = new Date().getHours() >= 17 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4;
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
@@ -1348,7 +1412,7 @@
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
           return '<button class="tl t-' + esc(w.type) + ' nx" data-a="goto-wo" data-d="' + esc(w.date) + '"><span class="tb"></span><span class="tt"><small class="nxd">' + esc(fmtD(w.date, { weekday: 'long', day: 'numeric', month: 'short' })) + '</small><b>' + esc(w.title) + '</b><small>' + kmS(w.km) + ' km · ' + esc(keyLine(w)) + '</small></span><span class="chev">›</span></button>';
         }).join('') + '</div>';
-      } else if (!tw) h += '<p class="muted">Geen geplande trainingen meer in dit schema.</p>';
+      } else if (!tw && !klaar) h += '<p class="muted">Geen geplande trainingen meer in dit schema.</p>';
       var ld = lastDone(ann), la = ld && ld.date !== t && E.analyzeWorkout(ld, maxHr());
       if (la) h += '<div class="card" style="margin-top:14px"><div class="tag">Laatste training · ' + esc(fmtD(ld.date)) + '</div><h2 style="margin-top:4px">' + esc(ld.title) + ' ' + scoreChip(la) + '</h2><ul class="small" style="margin:4px 0 0;padding-left:18px">' + la.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>';
       var xp = nkXp(ann, t), lv = nkLevel(xp);
@@ -1380,10 +1444,11 @@
     var h = '<section class="cw' + (isCur ? ' cur' : '') + '" id="cw-' + wk.idx + '"><div class="cwh"><div class="cwt"><b>' + esc(fmtD(wk.start, { day: 'numeric', month: 'short' })) + ' – ' + esc(fmtD(end, { day: 'numeric', month: 'short' })) + '</b><span class="pill">Week ' + (wk.idx + 1) + '</span></div>' +
       '<div class="cws"><span class="muted">Totaal:</span> <b>' + (wk.idx <= cur ? kmS(ak) + ' / ' : '') + kmS(pk) + ' km</b> <span class="muted small">· ' + esc(KIND_LABEL[wk.kind]) + (wk.kind !== 'race' && wk.kind !== 'taper' ? ', ' + esc(PHASE_LABEL[wk.phase]) : '') + '</span></div>' +
       (wk.idx <= cur ? '<div class="bar" role="img" aria-label="' + pct + '% van gepland volume"><i style="width:' + pct + '%"></i></div>' : '') + '</div>';
-    var bkw = bkWeek(wk.start, t);
+    var bkw = bkWeek(wk.start, t), over = E.skipped(S.plan, t);
     for (var i = 0; i < 7; i++) {
       var dd = E.addDays(start, i), d = E.ymd(dd), wos = wk.workouts.filter(function (w) { return w.date === d; }), acts = byD[d] || [];
       var tiles = wos.map(woTile).join('') + acts.map(actTile).join(''), bt = bkDay(d, t, bkw);
+      over.forEach(function (x) { if (x.date === d) bt += '<div class="tl t-act"><div class="ts"><span class="tb"></span><span class="tt"><b>Overgeslagen</b></span><button class="btn" data-a="wo-edit" data-o="' + x.orig + '" data-x="unskip">Terug</button></div></div>'; });
       h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles + bt || '<span class="rest">Rustdag</span>') + (tiles ? '' : (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' : '')) + '</div></div>' + (S.exAdd === d ? exChooser(d) : '');
     }
     var r = weekDaysRow(S.plan, wk, cur);
@@ -1442,7 +1507,7 @@
     var km = 0, dur = 0; sel.forEach(function (x) { km += x.dist / 1000; dur += x.dur; });
     return { v: v, title: title, bars: bars, km: km, dur: dur, n: sel.length };
   }
-  function hm(sec) { var hh = Math.floor(sec / 3600), mi = Math.round((sec % 3600) / 60); return hh ? hh + 'u ' + mi + 'm' : mi + ' min'; }
+  function hm(sec) { var alle = Math.round(sec / 60), hh = Math.floor(alle / 60), mi = alle % 60; return hh ? hh + 'u ' + mi + 'm' : mi + ' min'; }
   function prs() {
     var D = [[1000, '1 km'], [5000, '5 km'], [10000, '10 km'], [21097, 'Halve marathon'], [42195, 'Marathon']], out = [];
     D.forEach(function (x) {
@@ -1551,7 +1616,7 @@
     else {
       var rows = S.acts.slice().reverse().slice(0, 60);
       h += '<div class="tw"><table><thead><tr><th>Datum</th><th class="n">Afstand</th><th class="n">Tijd</th><th class="n">Tempo</th><th class="n">Hartslag</th><th>Bron</th></tr></thead><tbody>' + rows.map(function (a) {
-        return '<tr><td>' + esc(fmtD(E.actYmd(a))) + (a.name ? ' <span class="muted small">' + esc(a.name) + '</span>' : '') + '</td><td class="n">' + kmS(a.dist / 1000) + ' km</td><td class="n">' + E.fmtTime(a.dur) + '</td><td class="n">' + E.fmtPace(a.dur / (a.dist / 1000)) + '/km</td><td class="n">' + (a.avgHr || '–') + '</td><td class="muted small">' + esc(a.src === 'csv' ? 'CSV' : a.src === 'demo' ? 'demo' : a.src === 'icu' ? 'Intervals' : a.src.toUpperCase()) + '</td></tr>';
+        return '<tr><td>' + esc(fmtD(E.actYmd(a))) + (a.name ? ' <span class="muted small">' + esc(a.name) + '</span>' : '') + '</td><td class="n">' + kmS(a.dist / 1000) + ' km</td><td class="n">' + E.fmtTime(a.dur) + '</td><td class="n">' + E.fmtPace(a.dur / (a.dist / 1000)) + '/km</td><td class="n">' + (a.avgHr || '–') + '</td><td class="muted small">' + esc(a.src === 'csv' ? 'CSV' : a.src === 'demo' ? 'demo' : a.src === 'icu' ? 'Intervals' : String(a.src || '–').toUpperCase()) + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (S.acts.length > 60 ? '<p class="muted small">Laatste 60 van ' + S.acts.length + ' runs.</p>' : '');
     }
     return h + '</div>';
@@ -1605,7 +1670,7 @@
     h += manageCard();
     h += '<div class="card" style="margin-top:14px"><h2>Gegevens</h2><p class="muted small">Rekenkern: ' + (E.hasCore && E.hasCore() ? 'Rust (WebAssembly)' : 'JavaScript') + '. ' + (S.demo ? 'Demo: niets wordt bewaard.' : cloudIn() ? 'Je gegevens staan veilig in je account (alleen jij ziet ze), met een kopie op dit toestel.' : 'Log in bij Account om je gegevens ook in je account te bewaren.') + '</p><div class="row">' +
       '<button class="btn" data-a="backup">Back-up downloaden (.json)</button><button class="btn" data-a="demo">Bekijk voorbeeldprofiel</button>' +
-      (S.confirm === 'wipe' ? '<span class="small">Alles wissen? <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
+      (S.confirm === 'wipe' ? '<span class="small">' + (cloudIn() ? 'Alles wissen, ook in je account? Dit kan niet terug.' : 'Alles wissen? Dit kan niet terug.') + ' <button class="btn" data-a="wipe-yes">Ja, wis alles</button> <button class="btn" data-a="confirm-no">Nee</button></span>' : '<button class="btn" data-a="wipe">Alle gegevens wissen</button>') + '</div></div>';
     if (winterSeason()) {
       var sp = themeMode() || 'off', opts = [['winter', 'Winter ❄️']].concat(xmasSeason() ? [['xmas', 'Kerst 🎄']] : []).concat([['off', 'Uit']]);
       h += '<div class="card" style="margin-top:14px"><h2>Sfeer</h2><p class="muted small">Winter: wit, sneeuw en ijsblauw, van december tot en met februari. Kerst: rood-groen met aftellen, tot en met 6 januari.</p><div class="seg" role="group" aria-label="Sfeer">' +
@@ -1635,7 +1700,7 @@
   /* ---------- account (Supabase) ---------- */
   function accountCard() {
     var N = window.NRCloud; if (!N || !N.state.on) return '';
-    var s = N.state, C = window.SR_CONFIG || {}, h = '<div class="card" style="margin-top:14px"><h2>Account</h2>';
+    var s = N.state, C = window.SR_CONFIG || {}, h = '<div class="card" id="account" style="margin-top:14px"><h2>Account</h2>';
     if (s.sess) {
       h += '<p class="muted small" style="margin:0 0 10px">Ingelogd' + (s.sess.email ? ' als <b>' + esc(s.sess.email) + '</b>' : '') + '. Je gegevens worden op de achtergrond bewaard in je account en komen op elk toestel mee waar je inlogt.' + (s.last ? ' Laatst gesynchroniseerd: ' + esc(new Date(s.last).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '.' : '') + '</p>';
       if (s.conflict) h += '<div class="notice bad" style="margin:0 0 10px"><b class="k">Welke gegevens houden?</b>Er staan andere gegevens in je account dan op dit toestel. <div class="row" style="margin-top:8px"><button class="btn primary" data-a="cl-local">Dit toestel bewaren</button><button class="btn" data-a="cl-cloud">Die uit mijn account nemen</button></div></div>';
@@ -1651,9 +1716,11 @@
 
   /* ---------- partner: berichten en samen-scherm ---------- */
   function ptOn() { var P = window.NRPartner; return !!(P && P.state.ok && cloudIn()); }
+  /* heb je een partneradres ingevuld, dan telt alleen wat van dat adres komt */
+  function vanPartner(mail) { var p = (S.profile.partnerEmail || '').trim().toLowerCase(); return !p || String(mail || '').toLowerCase() === p; }
   function partnerInbox() {
     if (!ptOn()) return '';
-    var un = window.NRPartner.state.msgs.filter(function (m) { return !m.read_at; }).slice(0, 2);
+    var un = window.NRPartner.state.msgs.filter(function (m) { return !m.read_at && vanPartner(m.from_email); }).slice(0, 2);
     return un.map(function (m) {
       var who = (m.from_email || '').split('@')[0];
       return '<div class="card pt-msg"><div class="tag">💌 Bericht van ' + esc(who) + '</div><p style="margin:6px 0 10px;font-size:17px">' + esc(m.body) + '</p><button class="btn primary" data-a="pt-read" data-id="' + esc(m.id) + '">Dankjewel ❤️</button></div>';
@@ -1665,8 +1732,8 @@
     return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)), mc: mcShare(lv.n) };
   }
   function partnerCard() {
-    var P = window.NRPartner; if (!ptOn() || !P.state.partner) return '';
-    var p = P.state.partner, d = p.data || {}, nm = (p.name || 'Je partner').split(' ')[0], dots = '';
+    var P = window.NRPartner, p = ptOn() && (P.state.partners || []).filter(function (x) { return vanPartner(x.email); })[0]; if (!p) return '';
+    var d = p.data || {}, nm = (p.name || 'Je partner').split(' ')[0], dots = '';
     for (var i = 0; i < (d.n || 0); i++) dots += '<span class="dot' + (i < (d.d || 0) ? ' on' : '') + '">✓</span>';
     var ago = p.updated_at ? Math.round((Date.now() - new Date(p.updated_at).getTime()) / 3600000) : null;
     return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Samen: ' + esc(nm) + '</h2>' + (d.streak ? '<span class="chip">🔥 ' + d.streak + (d.streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
@@ -1705,10 +1772,6 @@
     var data = bkCollect(withKey), runs = S.acts.length;
     var json = JSON.stringify({ app: 'nickelrun', v: 1, at: new Date().toISOString(), from: location.host, runs: runs, data: data });
     var name = BK_NAME + '-' + today() + '.json';
-    try {
-      var file = new File([json], name, { type: 'application/json' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'NickelRun back-up' }); toast('Back-up gedeeld. Bewaar hem ergens veilig.'); return; }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
     await browserSave(name, json);
   }
   function bkRead(file) {
@@ -1896,7 +1959,7 @@
     var box = TMR.box; box.classList.remove('run');
     box.querySelector('.tmr-stop').hidden = true;
     box.querySelector('.tmr-v').textContent = msg || '';
-    var ac = TMR.ac; TMR = null; if (ac) setTimeout(function () { try { ac.close(); } catch (e) { /* */ } }, 800);
+    var ac = TMR.ac; TMR = null; if (S.later && msg) setTimeout(function () { if (S.later) softRender(); }, 3000); if (ac) setTimeout(function () { try { ac.close(); } catch (e) { /* */ } }, 800);
   }
   function tmrStart(btn) {
     var box = btn.closest('.tmr'), secs = +btn.getAttribute('data-s'), sides = box.hasAttribute('data-sides');
@@ -1946,9 +2009,28 @@
     av.className = 'avatar' + (cloudIn() ? ' in' : '');
     av.innerHTML = em ? esc(em.charAt(0).toUpperCase()) : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>';
     av.title = em ? 'Ingelogd als ' + em : 'Account en instellingen';
-    $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' : '';
+    $('#banner').innerHTML = S.demo ? '<div class="banner">Je bekijkt een voorbeeldprofiel met verzonnen data. Er wordt niets opgeslagen.<button data-a="demo-off">Terug naar mijn gegevens</button></div>' :
+      cloudIn() && window.NRCloud.state.conflict ? '<div class="banner">Je account en dit toestel hebben andere gegevens. Tot je kiest, wordt er niets bewaard in je account.<button data-a="goto-acc">Kiezen</button></div>' : '';
+  }
+  /* verversen vanuit de achtergrond (synchroniseren, runs ophalen): nooit het toetsenbord of getypte tekst weghalen */
+  function typing() { var a = document.activeElement; return !!(a && $('#view').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|file)$/.test(a.type)); }
+  function softRender() {
+    if (typing() || TMR) { S.later = true; return; }
+    var vast = [], same = S.lastTab === S.tab;
+    if (same) document.querySelectorAll('#view input,#view textarea').forEach(function (el) {
+      if (el.type === 'file' || !el.attributes.length) return;
+      var vink = el.type === 'checkbox'; if (vink ? el.checked === el.defaultChecked : el.value === el.defaultValue) return;
+      vast.push([Object.keys(el.dataset).map(function (k) { return '[data-' + k.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + '="' + CSS.escape(el.dataset[k]) + '"]'; }).join(''), vink ? el.checked : el.value, vink]);
+    });
+    render();
+    vast.forEach(function (x) { var el = x[0] && document.querySelector('#view ' + x[0]); if (el) { if (x[2]) el.checked = x[1]; else el.value = x[1]; } });
+  }
+  document.addEventListener('focusout', function () { if (S.later) setTimeout(function () { if (S.later) softRender(); }, 400); });
+  function brokenCard(e) {
+    return '<div class="card" style="margin-top:24px"><h2>Dit scherm kan niet worden getoond</h2><p class="small">Je gegevens zijn niet weg. Sluit de app en open hem opnieuw. Blijft dit staan, maak dan een back-up en stuur een schermafdruk van deze melding.</p><p class="small muted">' + esc(e && e.message || 'fout') + '</p><button class="btn" data-a="backup">Back-up downloaden</button></div>';
   }
   function render() {
+    S.later = false; S.day = today();
     if (needLogin()) { $('#tabs').innerHTML = ''; $('#banner').innerHTML = ''; $('#mode').innerHTML = ''; $('#view').innerHTML = loginWall(); return; }
     renderChrome();
     if (TMR) tmrStop();
@@ -1957,7 +2039,9 @@
     if (sameTab) document.querySelectorAll('#view details[data-k]').forEach(function (el) { keep[el.getAttribute('data-k')] = el.open; });
     if (S.keepOpen) { if (S.keepOpen.from !== S.keepOpen.to) delete keep[S.keepOpen.from]; keep[S.keepOpen.to] = true; S.keepOpen = null; }
     S.lastTab = S.tab;
-    var y = window.scrollY, v = S.tab === 'schema' ? viewSchema() : S.tab === 'kracht' ? viewKracht() : S.tab === 'voortgang' ? viewVoortgang() : S.tab === 'instellingen' ? viewSettings() : viewOverview();
+    var y = window.scrollY, v;
+    try { v = S.tab === 'schema' ? viewSchema() : S.tab === 'kracht' ? viewKracht() : S.tab === 'voortgang' ? viewVoortgang() : S.tab === 'instellingen' ? viewSettings() : viewOverview(); }
+    catch (e) { if (window.console) console.error(e); v = brokenCard(e); }
     $('#view').innerHTML = v;
     Object.keys(keep).forEach(function (k) { var el = document.querySelector('#view details[data-k="' + k + '"]'); if (el) el.open = keep[k]; });
     document.querySelectorAll('.chart').forEach(C.attachTip);
@@ -2057,7 +2141,11 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-a]'); if (!b) return;
     var a = b.getAttribute('data-a');
+    if (/^(cl|pt|icu|cal)-/.test(a) && typing()) document.activeElement.blur(); // anders blijft het antwoord wachten tot je klaar bent met typen
     switch (a) {
+      case 'wo-link': woLink(b.getAttribute('data-o'), b.getAttribute('data-to')); break;
+      case 'wo-unlink': woLink(b.getAttribute('data-o'), null); break;
+      case 'goto-acc': S.tab = 'instellingen'; S.confirm = ''; render(); { var ga = document.getElementById('account'); if (ga) ga.scrollIntoView({ block: 'center' }); } break;
       case 'tab': S.tab = b.getAttribute('data-t'); S.confirm = ''; S.mcReveal = null; render(); window.scrollTo(0, 0); break;
       case 'mc-edit': { var m0 = mcData(); if (!m0.made) { m0.made = true; S.mcEdit = false; persist({ profile: true }); } else S.mcEdit = !S.mcEdit; render(); break; }
       case 'mc-sp': { var m1 = mcData(); m1.sp = b.getAttribute('data-v'); m1.col = ''; S.mcEdit = true; persist({ profile: true }); render(); break; }
@@ -2157,16 +2245,18 @@
       case 'tmr-stop': tmrStop('Gestopt'); break;
       case 'kr-toggle': krToggle(b.getAttribute('data-r')); break;
       case 'adapt': S.tab = 'schema'; adaptNow(); render(); window.scrollTo(0, 0); break;
-      case 'goto-beheer': S.tab = 'instellingen'; S.confirm = ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); break;
+      case 'goto-new':
+      case 'goto-beheer': S.tab = 'instellingen'; S.confirm = a === 'goto-new' ? 'newplan' : ''; render(); var bh = document.getElementById('beheer'); if (bh) bh.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); break;
       case 'wkday': toggleWeekDay(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'wklong': setWeekLong(+b.getAttribute('data-w'), +b.getAttribute('data-d')); break;
       case 'ics': exportIcs(); break;
       case 'watch': exportWatch(); break;
       case 'backup': exportBackup(); break;
       case 'newplan': S.confirm = 'newplan'; render(); break;
-      case 'newplan-yes': S.sdForm = null; nkArchive(); persist({ profile: true }); S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0); break;
-      case 'wipe': S.confirm = 'wipe'; render(); break;
-      case 'wipe-yes': S.confirm = ''; wipeAll().then(function () { S.importLog = null; render(); toast('Alle gegevens gewist.'); }); break;
+      case 'newplan-yes': S.sdForm = null; nkArchive(); persist({ profile: true }); S.plan = null; S.notes = []; S.confirm = ''; S.tab = 'schema'; persist({ plan: true }); render(); window.scrollTo(0, 0);
+        if (!S.demo && window.LCIcu && window.LCIcu.wanted()) window.LCIcu.clear(today()).catch(function () { /* volgende keer */ }); break;
+      case 'wipe': if (S.demo) { toast('Je bekijkt het voorbeeld. Ga eerst terug naar je eigen gegevens.'); break; } S.confirm = 'wipe'; render(); break;
+      case 'wipe-yes': S.confirm = ''; wipeAll().then(function (ok) { S.importLog = null; render(); toast(ok ? 'Alle gegevens gewist.' : 'Wissen in je account lukte niet. Er is niets gewist; probeer het opnieuw met internet.'); }); break;
       case 'confirm-no': S.confirm = ''; render(); break;
     }
   });
@@ -2189,7 +2279,8 @@
     if (el.getAttribute('data-sd') === 'long' && S.sdForm) { S.sdForm.longDay = +el.value; render(); return; }
     if (f === 'longDay') { S.form.longDay = +el.value; return; }
     if (p) {
-      var v = el.value.trim();
+      var v = el.value.trim(), gr = p === 'maxHr' ? [140, 230] : p === 'restHr' ? [30, 100] : null;
+      if (gr && v !== '' && !(+v >= gr[0] && +v <= gr[1])) { toast((p === 'maxHr' ? 'Maximale hartslag' : 'Rusthartslag') + ' moet tussen ' + gr[0] + ' en ' + gr[1] + ' liggen.'); el.value = S.profile[p] || ''; return; }
       S.profile[p] = (p === 'name' || p === 'calTime') ? v : (v === '' ? null : Math.round(+v));
       persist({ profile: true });
       if (p === 'calTime') calSync(false);
@@ -2205,18 +2296,27 @@
   });
 
   /* ---------- start ---------- */
+  function openVerlengen() { if (S.plan && !S.demo) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } } }
+  /* app weer in beeld: nieuwe versie laden, of het scherm van gisteren verversen */
+  function terug() {
+    if (window.NRUpdate && !typing() && !TMR && !S.busy) { location.reload(); return; }
+    if (S.day && S.day !== today()) { S.exAdd = null; S.perForm = null; openVerlengen(); softRender(); }
+    icuImport(false).then(function () { nkCelebrate(); });
+    if (document.getElementById('wx') || document.getElementById('wxw') || document.getElementById('wxb')) { wxPaint(); wxLoad(); }
+  }
   (async function init() {
     applyXmas();
     await Store.init();
     await loadData();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
-    if (window.NRPartner) window.NRPartner.onChange(function () { if (!S.tab || S.tab === 'overzicht') render(); else if (S.tab === 'instellingen' && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) render(); });
-    if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') render(); else renderChrome(); });
+    if (window.NRPartner) window.NRPartner.onChange(function () { if (!S.tab || S.tab === 'overzicht' || S.tab === 'instellingen') softRender(); });
+    if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') softRender(); if (!needLogin()) renderChrome(); });
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
+    render(); await cloudFirst(); if (window.NRCloud && window.NRCloud.state.reloading) return;
     // schema's van vóór de minimale afstand van 5 km: toekomstige weken eenmalig opnieuw opbouwen
     if (S.plan && !S.plan.spec.minKm) { try { var sp2 = JSON.parse(JSON.stringify(S.plan.spec)); sp2.minKm = 5; S.plan = E.rebuild(S.plan, sp2, today()); persist({ plan: true }); } catch (e) { /* laat schema staan */ } }
-    if (S.plan) { try { var ext = E.extendOpen(S.plan, today()); if (ext) { S.plan = ext; persist({ plan: true }); } } catch (e) { /* laat schema staan */ } }
-    render();
+    openVerlengen();
+    softRender();
     setTimeout(nkCelebrate, 600);
     icuImport(false).then(function () { nkCelebrate(); icuSync(false); });
     try {
@@ -2225,6 +2325,6 @@
         if (tw) { localStorage.setItem('sr:cheer', today()); setTimeout(function () { toast('💛 ' + CHEER[(tw.date.charCodeAt(9) + tw.date.charCodeAt(6)) % CHEER.length] + ' – Célestin'); }, 800); }
       }
     } catch (e) { /* niets */ }
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'visible') return; icuImport(false); if (document.getElementById('wx') || document.getElementById('wxw') || document.getElementById('wxb')) { wxPaint(); wxLoad(); } });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') terug(); });
   })();
 })();

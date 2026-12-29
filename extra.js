@@ -25,17 +25,19 @@
   function loadAlert(weeks, plannedKm, feel, todayStr, mondayStr) {
     var n = weeks.length, cur = weeks[n - 1] ? weeks[n - 1].km : 0, prev = weeks[n - 2] ? weeks[n - 2].km : 0;
     var base = weeks.slice(Math.max(0, n - 5), n - 1), avg4 = base.length ? base.reduce(function (t, w) { return t + w.km; }, 0) / base.length : 0;
+    // na een rustige (herstel)week is de week dáárvoor de eerlijke vergelijking, anders slaat het schema zelf elke vierde week alarm
+    var prev2 = weeks[n - 3] ? weeks[n - 3].km : 0, herstel = prev < prev2 && prev >= prev2 * 0.5, ref = herstel ? prev2 : prev, naam = herstel ? 'de week voor je rustige week' : 'vorige week';
     var level = 0, msgs = [];
     function up(l, m) { if (l > level) level = l; msgs.push(m); }
     var top = Math.max(cur, plannedKm || 0);
-    if (prev >= 5 && top - prev >= 3) {
-      var j = (top - prev) / prev;
-      if (j > 0.2) up(2, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan vorige week (' + Math.round(prev) + ' km). Boven de 10% per week neemt het blessurerisico merkbaar toe.');
-      else if (j > 0.1) up(1, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan vorige week (' + Math.round(prev) + ' km). Dat is net boven de vuistregel van 10%.');
+    if (ref >= 5 && top - ref >= 3) {
+      var j = (top - ref) / ref;
+      if (j > 0.2) up(2, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan ' + naam + ' (' + Math.round(ref) + ' km). Boven de 10% per week neemt het blessurerisico merkbaar toe.');
+      else if (j > 0.1) up(1, 'Deze week ' + Math.round(top) + ' km is ' + Math.round(j * 100) + '% meer dan ' + naam + ' (' + Math.round(ref) + ' km). Dat is net boven de vuistregel van 10%.');
     }
     if (avg4 >= 8 && cur > avg4 * 1.3 && cur - avg4 >= 5) up(1, 'Je zit al op ' + Math.round(cur) + ' km, ver boven je gemiddelde van de afgelopen weken (' + Math.round(avg4) + ' km).');
     var week = [], days = 7, i, d0 = new Date(todayStr + 'T00:00:00');
-    for (i = 0; i < days; i++) { var d = new Date(d0.getTime() - i * 86400000), k = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); if (feel && feel[k]) week.push(feel[k]); }
+    for (i = 0; i < days; i++) { var d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i), k = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); if (feel && feel[k]) week.push(feel[k]); }
     var clear = week.filter(function (f) { return f.p === 2; }), light = week.filter(function (f) { return f.p === 1; }), hard = week.filter(function (f) { return f.z === 3; });
     if (clear.length >= 2) up(2, 'Je gaf deze week ' + clear.length + '× duidelijke pijn aan' + place(clear) + '. Neem rust en laat het eventueel nakijken.');
     else if (clear.length === 1) up(1, 'Je gaf deze week duidelijke pijn aan' + place(clear) + '. Houd het de komende loops rustig.');
