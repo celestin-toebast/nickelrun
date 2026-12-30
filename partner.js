@@ -20,9 +20,16 @@
       var tussen = function (v, a, b) { v = Number(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : a; };
       o.duo = { id: u.id, d: u.d, st: u.st, km: tussen(u.km, 2, 42), lo: tussen(u.lo, 150, 900), hi: tussen(u.hi, 150, 900) };
     }
+    var DAG = /^20\d\d-[01]\d-[0-3]\d$/, num = function (v, b) { v = Number(v); return isFinite(v) && v > 0 ? Math.min(v, b) : 0; };
+    if (d.np) o.np = 1; // gekoppeld, maar nog geen schema
+    o.tm = (Array.isArray(d.tm) ? d.tm : []).slice(0, 2).filter(function (x) { return x && DAG.test(x.wk); }).map(function (x) { return { wk: x.wk, km: num(x.km, 500), pk: num(x.pk, 500) }; });
+    if (d.lr && typeof d.lr === 'object' && DAG.test(d.lr.d)) o.lr = { d: d.lr.d, km: num(d.lr.km, 500) };
+    if (d.hf && typeof d.hf === 'object' && DAG.test(d.hf.d) && /^(five|vuur|hart)$/.test(d.hf.e)) o.hf = { d: d.hf.d, e: d.hf.e };
     return { email: String(p.email || '').toLowerCase(), name: String(p.name || '').slice(0, 40), data: o, updated_at: p.updated_at };
   }
-  async function load() {
+  /* stil = tussendoor kijken: alleen melden als er echt iets veranderd is */
+  async function load(stil) {
+    var was = stil === true ? JSON.stringify([P.ok, P.msgs, P.sent, P.partners]) : null;
     if (!N.state.sess || navigator.onLine === false) return;
     try {
       var r1 = await N.req('/rest/v1/nr_msgs?select=id,from_uid,from_email,body,created_at,read_at&order=created_at.desc&limit=30');
@@ -31,7 +38,7 @@
       P.msgs = rows.filter(function (m) { return m.from_uid !== me; }); P.sent = rows.filter(function (m) { return m.from_uid === me; });
       var r2 = await N.req('/rest/v1/nr_share?select=email,name,data,updated_at&user_id=neq.' + encodeURIComponent(me) + '&order=updated_at.desc&limit=10');
       P.partners = r2.ok ? (await r2.json()).map(schoon) : []; P.partner = P.partners[0] || null;
-      P.ok = true; P.loaded = true; emit();
+      P.ok = true; P.loaded = true; if (was === null || was !== JSON.stringify([P.ok, P.msgs, P.sent, P.partners])) emit();
     } catch (e) { /* offline of tijdelijk weg */ }
   }
   async function send(to, text) {
@@ -60,6 +67,7 @@
   }
   window.NRPartner = { state: P, load: load, send: send, markRead: markRead, share: share, onChange: function (f) { ls.push(f); } };
   if (N.state.sess) setTimeout(load, 1200);
+  setInterval(function () { if (P.loaded && P.ok && document.visibilityState === 'visible') load(true); }, 30000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') load(); });
   N.onChange(function () { if (N.state.sess && !P.loaded) load(); });
 })();
