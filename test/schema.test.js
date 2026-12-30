@@ -145,3 +145,8 @@ test('samen lopen past op elke dag of zegt waarom niet, en wordt nooit langer da
     if (f.no) { assert.throws(() => E.setDuo(p, d, DUO, nu)); continue; }
     const q = E.setDuo(p, d, Object.assign({}, DUO, { km: 30 }), nu), w = op(q, d)[0]; uniek(q); assert.ok(w && w.duo && w.duo.km <= f.km + 0.06, d); assert.strictEqual(q.weeks.flatMap(x => x.workouts).filter(x => x.type === 'race').length, p.weeks.flatMap(x => x.workouts).filter(x => x.type === 'race').length); } });
 });
+test('samen een weekdoel: ieder telt tot zijn eigen plan, 90% is genoeg', () => {
+  const tw = E.teamWeek; assert.strictEqual(tw({ km: 5, pk: 20 }, null), null); assert.strictEqual(tw({ km: 5, pk: 20 }, { km: 3, pk: 0 }), null);
+  const half = tw({ km: 45, pk: 20 }, { km: 0, pk: 20 }); assert.deepStrictEqual([half.goal, half.km, half.done], [36, 20, false]);
+  assert.strictEqual(tw({ km: 18, pk: 20 }, { km: 18, pk: 20 }).done, true); assert.strictEqual(tw({ km: 17.9, pk: 20 }, { km: 18, pk: 20 }).pct, 99);
+});

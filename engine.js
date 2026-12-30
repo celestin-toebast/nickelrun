@@ -539,6 +539,15 @@
     });
     wk.workouts.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
+  /* ---------- samen een weekdoel ----------
+     a en b: { km: gelopen, pk: gepland } van dezelfde week. Ieder telt mee tot zijn eigen plan (niemand hoeft
+     harder te trekken voor de ander), en 90% van het totaal is genoeg: GPS en een korte dag mogen. */
+  function teamWeek(a, b) {
+    function m(x) { return Math.min(Math.max(0, x.km || 0), Math.max(0, x.pk || 0)); }
+    if (!a || !b || !(a.pk > 0) || !(b.pk > 0)) return null;
+    var goal = Math.max(1, Math.floor((a.pk + b.pk) * 0.9)), ma = m(a), mb = m(b), km = Math.round((ma + mb) * 10) / 10;
+    return { goal: goal, km: Math.min(km, goal), a: ma, b: mb, pct: Math.min(100, Math.floor(km / goal * 100)), done: km >= goal };
+  }
   /* ---------- samen lopen met je partner (spec.duo: datum → { km, lo, hi, who, extra }) ----------
      Het stuk samen gaat op het tempo van de langzaamste en is nooit langer dan je eigen training; de rest loop je alleen. */
   function asDuo(w, spec, P) {
@@ -1114,7 +1123,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, duoFit: duoFit, setDuo: setDuo, clearDuo: clearDuo, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, teamWeek: teamWeek, duoFit: duoFit, setDuo: setDuo, clearDuo: clearDuo, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

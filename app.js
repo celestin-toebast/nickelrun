@@ -556,7 +556,7 @@
     if (best > (m.best || 0)) m.best = best; // opslaan gebeurt in mcNew, niet tijdens het tekenen van het scherm
     var dates = nkAllStickers(ann, t).map(function (x) { return x.date; });
     var ctx = { lvl: lv.n, best: m.best || 0, km: nkTotalKm(t), runs: dates.length, opened: m.opened }, have = M.owned(ctx);
-    return { lv: lv, m: m, have: have, chests: M.chests(dates, m.opened), ctx: ctx };
+    return { lv: lv, m: m, have: have, chests: M.chests(dates, m.opened).concat(Object.keys(S.profile.team || {}).map(function (k) { return 'team-' + k; }).filter(function (k) { return !m.opened[k]; }).sort()), ctx: ctx };
   }
   function mcThumb(cfg, lvN, px, opt) { return window.NR3D ? window.NR3D.thumb(cfg, lvN, px, opt) : ''; }
   function mcShare(lvN) { var m = mcData(); return { sp: m.sp, col: m.col, nm: (m.nm || '').slice(0, 20), eq: m.eq, l: lvN }; }
@@ -1429,7 +1429,7 @@
     if (curWk) curWk.workouts.forEach(function (w) { allN++; if (w.state === 'done' || w.state === 'partial') doneN++; });
     h += '<div class="wkhead">' + ring(pk ? cur.km / pk : 0, 64) + '<div><div class="muted small">' + (nm ? 'Hoi ' + nm + ' · ' : '') + esc(fmtD(t, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
       '<div class="wkt">' + (curWk ? 'Week ' + (curWk.idx + 1) : 'Deze week') + '</div><div class="small"><b>' + kmS(cur.km) + '</b>' + (pk ? ' / ' + kmS(pk) : '') + ' km' + (allN ? ' · ' + doneN + ' van ' + allN + ' trainingen' : ' · ' + cur.runs + ' runs') + '</div></div></div>';
-    h += ptVraag() + notesBox();
+    h += ptVraag() + (ann ? hfKrijg(t) + hfGeef(t) : '') + notesBox();
     if (ann) h += nkCards(ann, t, 'foei');
     h += loadCard(weekly, curWk, t);
     var ap = S.plan && E.activePeriod(S.plan, t);
@@ -1450,7 +1450,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += missedCard(ann, curWk, t) + wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
+      h += missedCard(ann, curWk, t) + wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard(ann, t);
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -1774,21 +1774,81 @@
   function partnerShareData(ann, t) {
     var cur = E.currentWeekIdx(S.plan, t), wk = ann.weeks[cur]; if (!wk) return null;
     var n = core(wk.workouts).length, d = core(wk.workouts).filter(function (w) { return w.state === 'done' || w.state === 'partial'; }).length, xp = nkXp(ann, t), lv = nkLevel(xp);
-    return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)), mc: mcShare(lv.n), duo: duoShare() };
+    return { n: n, d: d, km: Math.round((wk.actualKm || 0) * 10) / 10, pk: Math.round((wk.plannedKm || 0) * 10) / 10, streak: nkStreak(ann, cur) + (n && d === n ? 1 : 0), lvl: lv.n, lvn: lv.name, ico: lv.ico, total: Math.round(nkTotalKm(t)), mc: mcShare(lv.n), duo: duoShare(), tm: teamMine(ann, t), lr: lastRun(t), hf: S.profile.hf ? { d: S.profile.hf.d, e: S.profile.hf.e } : undefined };
   }
-  function partnerCard() {
+  /* ---------- samen een weekdoel en een high five ----------
+     profile.team = { maandag: 1 } gehaalde weken (elk een kistje); profile.hf = { d, e } wat ik gaf voor de loop van
+     de ander op dag d; profile.hfOk = wat ik al gezien heb. Alles gaat mee in het gedeelde weekoverzicht. */
+  var HF = { five: ['🙌', 'high five'], vuur: ['🔥', 'vuurtje'], hart: ['❤️', 'hartje'] };
+  function maandag(t) { return E.ymd(E.mondayOf(E.parseYmd(t))); }
+  /* deze week en vorige week, zodat een doel dat zondagavond gehaald is maandag nog telt */
+  function teamMine(ann, t) {
+    var nu = maandag(t), vorig = E.ymd(E.addDays(E.parseYmd(nu), -7));
+    return ann.weeks.filter(function (w) { return w.start === nu || w.start === vorig; }).map(function (w) { return { wk: w.start, km: Math.round((w.actualKm || 0) * 10) / 10, pk: Math.round((w.plannedKm || 0) * 10) / 10 }; }).reverse();
+  }
+  function teamOf(ann, t, wk) {
+    var p = duoP(), f = function (x) { return x.wk === wk; }, a = teamMine(ann, t).filter(f)[0], b = p && (p.data.tm || []).filter(f)[0];
+    return E.teamWeek(a, b);
+  }
+  function lastRun(t) {
+    var by = runsByDay(), d = Object.keys(by).filter(function (x) { return x <= t; }).sort().pop();
+    if (!d || d < E.ymd(E.addDays(E.parseYmd(t), -7))) return undefined;
+    return { d: d, km: Math.round(by[d].reduce(function (s, a) { return s + a.dist / 1000; }, 0) * 10) / 10 };
+  }
+  function dagTerug(d, t) { return d === t ? 'vandaag' : d === E.ymd(E.addDays(E.parseYmd(t), -1)) ? 'gisteren' : fmtD(d, { weekday: 'long' }); }
+  function teamHtml(ann, t) {
+    var p = duoP(); if (!p) return '';
+    var nm = esc(duoWho()), T = teamOf(ann, t, maandag(t)), mijn = teamMine(ann, t).filter(function (x) { return x.wk === maandag(t); })[0], n = Object.keys(S.profile.team || {}).length;
+    var tel = n ? '<span class="chip">🎁 ' + n + (n === 1 ? ' week' : ' weken') + ' samen gehaald</span>' : '';
+    if (!T) return !mijn || !mijn.pk ? '' : '<div class="team"><b>Samen een weekdoel</b><p class="small muted" style="margin:4px 0 0">' + ((p.data.tm || []).some(function (x) { return x.wk === maandag(t); }) ? nm + ' heeft deze week geen trainingen staan, dus er is nu geen gezamenlijk doel.' : 'Jullie doel verschijnt zodra ' + nm + ' deze week NickelRun heeft geopend.') + '</p>' + tel + '</div>';
+    return '<div class="team"><div class="row" style="justify-content:space-between"><b>' + (T.done ? 'Weekdoel samen gehaald! 🎉' : 'Samen naar ' + kmS(T.goal) + ' km') + '</b><span class="small"><b>' + kmS(T.km) + '</b> / ' + kmS(T.goal) + ' km</span></div>' +
+      '<div class="tbar" role="img" aria-label="Jij ' + kmS(T.a) + ' km en ' + nm + ' ' + kmS(T.b) + ' km van ' + kmS(T.goal) + ' km"><i style="width:' + Math.min(100, T.a / T.goal * 100).toFixed(1) + '%"></i><i class="p2" style="width:' + Math.min(100, T.b / T.goal * 100).toFixed(1) + '%"></i></div>' +
+      '<div class="small tleg"><span><i></i>Jij ' + kmS(T.a) + ' km</span><span><i class="p2"></i>' + nm + ' ' + kmS(T.b) + ' km</span></div>' +
+      '<p class="small muted" style="margin:6px 0 0">' + (T.done ? 'Jullie krijgen allebei een kistje voor je mascotte.' : 'Gehaald? Dan krijgen jullie allebei een kistje. Ieder telt mee tot zijn eigen plan, dus extra hard lopen is niet nodig.') + '</p>' + tel + '</div>';
+  }
+  /* de ander liep: met één tik een high five */
+  function hfGeef(t) {
+    var p = duoP(), r = p && p.data.lr, m = S.profile.hf; if (!r || !r.km || r.d > t || r.d < E.ymd(E.addDays(E.parseYmd(t), -3)) || (m && m.d >= r.d)) return '';
+    var c = p.data.mc;
+    return '<div class="card hf"><div class="hf-t">' + (c ? mcThumb(c, c.l || 1, 72, { pose: 'em_winst' }) : '') + '<div><h2 style="margin:0">' + esc(duoWho()) + ' liep ' + esc(dagTerug(r.d, t)) + ' ' + kmS(r.km) + ' km</h2><p class="small muted" style="margin:2px 0 0">Laat even weten dat je het zag.</p></div></div><div class="row">' +
+      Object.keys(HF).map(function (k) { return '<button class="btn" data-a="hf-geef" data-v="' + k + '" aria-label="Geef een ' + HF[k][1] + '">' + HF[k][0] + (k === 'five' ? ' High five' : '') + '</button>'; }).join('') + '</div></div>';
+  }
+  function hfNieuw(t) {
+    var p = duoP(), f = p && p.data.hf; if (!f || S.profile.hfOk === f.d + f.e || f.d > t || f.d < E.ymd(E.addDays(E.parseYmd(t), -7))) return null;
+    return (runsByDay()[f.d] || []).length ? f : null; // alleen voor een loop die ik echt heb
+  }
+  function hfKrijg(t) {
+    var f = hfNieuw(t), p = duoP(); if (!f) return '';
+    var km = runsByDay()[f.d].reduce(function (s, a) { return s + a.dist / 1000; }, 0), c = p.data.mc;
+    return '<div class="card pt-msg hf"><div class="hf-t"><div class="hf-duo">' + (c ? mcThumb(c, c.l || 1, 72, { pose: 'em_winst' }) : '') + '<b>' + HF[f.e][0] + '</b></div><div><h2 style="margin:0">' + (f.e === 'five' ? 'High five' : f.e === 'vuur' ? 'Een vuurtje' : 'Een hartje') + ' van ' + esc(duoWho()) + '!</h2><p style="margin:2px 0 0">Voor je ' + kmS(km) + ' km van ' + esc(dagTerug(f.d, t)) + '.</p></div></div><button class="btn primary" data-a="hf-ok">Dankjewel!</button></div>';
+  }
+  /* gehaalde weken vastleggen; elk toestel doet dat zelf met de cijfers van allebei */
+  function teamTick() {
+    if (!S.plan || S.demo || !duoP()) return;
+    var t = today(), ann = E.annotate(S.plan, S.acts, t), nieuw = 0;
+    teamMine(ann, t).forEach(function (x) {
+      if ((S.profile.team || {})[x.wk]) return;
+      var T = teamOf(ann, t, x.wk); if (!T || !T.done) return;
+      S.profile.team = S.profile.team || {}; S.profile.team[x.wk] = 1; nieuw++;
+    });
+    if (!nieuw) return;
+    persist({ profile: true }); render(); confetti(); toast('Weekdoel samen met ' + duoWho() + ' gehaald! Er staat een kistje klaar bij Voortgang. 🎁');
+  }
+  function partnerCard(ann, t) {
     var P = window.NRPartner, p = ptOn() && (P.state.partners || []).filter(function (x) { return vanPartner(x.email); })[0]; if (!p) return '';
     var d = p.data || {}, nm = (p.name || 'Je partner').split(' ')[0], dots = '';
     for (var i = 0; i < (d.n || 0); i++) dots += '<span class="dot' + (i < (d.d || 0) ? ' on' : '') + '">✓</span>';
     var ago = p.updated_at ? Math.round((Date.now() - new Date(p.updated_at).getTime()) / 3600000) : null;
+    var oud = (d.tm || []).length && d.tm[0].wk < maandag(t), gaf = S.profile.hf && d.lr && S.profile.hf.d === d.lr.d;
     return '<div class="card wk-goal"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">Samen: ' + esc(nm) + '</h2>' + (d.streak ? '<span class="chip">🔥 ' + d.streak + (d.streak === 1 ? ' week' : ' weken') + '</span>' : '') + '</div>' +
-      '<div class="dots">' + dots + '</div><p class="small" style="margin:6px 0 0"><b>' + (d.d || 0) + ' van ' + (d.n || 0) + ' trainingen</b> · ' + (d.km || 0).toString().replace('.', ',') + ' km deze week</p>' +
+      teamHtml(ann, t) + (oud ? '<p class="small muted" style="margin:10px 0 0">' + esc(nm) + ' heeft NickelRun deze week nog niet geopend.</p>' : '<div class="dots">' + dots + '</div><p class="small" style="margin:6px 0 0"><b>' + esc(nm) + ': ' + (d.d || 0) + ' van ' + (d.n || 0) + ' trainingen</b> · ' + (d.km || 0).toString().replace('.', ',') + ' km deze week</p>') +
+      (gaf ? '<p class="small" style="margin:4px 0 0">Jij gaf een ' + HF[S.profile.hf.e][1] + ' ' + HF[S.profile.hf.e][0] + '</p>' : '') +
       (d.mc ? '<div class="mc-pt">' + mcThumb(d.mc, d.mc.l || 1, 96) + '</div>' : '') + '<p class="small muted" style="margin:4px 0 0">' + esc(d.ico || '') + ' Level ' + esc(d.lvl || 1) + ' · ' + esc(d.lvn || '') + ' · ' + esc(d.total || 0) + ' km in totaal' + (ago !== null && ago >= 24 ? ' · bijgewerkt ' + Math.floor(ago / 24) + ' d geleden' : '') + '</p></div>';
   }
   function partnerSettings() {
     var P = window.NRPartner; if (!ptOn()) return '';
     var em = S.profile.partnerEmail || '', st = P.state;
-    var h = '<div class="card" style="margin-top:14px"><h2>Samen met je partner</h2><p class="muted small" style="margin:0 0 10px">Vul het e-mailadres in waarmee je partner inlogt. Jullie zien dan elkaars weekoverzicht (trainingen, kilometers, streak, level) en kunnen elkaar berichten sturen. Dat werkt pas als jullie allebei het adres van de ander hebben ingevuld. Vraag je elkaar om samen te lopen, dan gaan ook de dag, de afstand en je rustige tempo mee. Meer wordt niet gedeeld.</p>' + duoStatus() +
+    var h = '<div class="card" style="margin-top:14px"><h2>Samen met je partner</h2><p class="muted small" style="margin:0 0 10px">Vul het e-mailadres in waarmee je partner inlogt. Jullie zien dan elkaars weekoverzicht (trainingen, kilometers, streak, level) en kunnen elkaar berichten sturen. Dat werkt pas als jullie allebei het adres van de ander hebben ingevuld. Vraag je elkaar om samen te lopen, dan gaan ook de dag, de afstand en je rustige tempo mee. Voor het weekdoel en de high five ziet je partner ook je geplande kilometers en de dag en afstand van je laatste loop. Meer wordt niet gedeeld.</p>' + duoStatus() +
       '<label class="f">E-mailadres van je partner<input type="email" inputmode="email" data-pt="email" placeholder="partner@voorbeeld.nl" value="' + esc(em) + '"></label><div class="row" style="margin-top:8px"><button class="btn" data-a="pt-save">Opslaan</button></div>';
     if (em) h += '<label class="f" style="margin-top:14px">Bericht aan je partner<textarea data-pt="msg" rows="3" maxlength="400" placeholder="Je kan het, ik geloof in je! 💪" style="font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px"></textarea></label><div class="row" style="margin-top:8px"><button class="btn primary" data-a="pt-send"' + (st.busy ? ' disabled' : '') + '>Verstuur bericht</button></div>';
     if (st.msg) h += '<p class="small" style="margin:10px 0 0">' + esc(st.msg) + '</p>';
@@ -1950,7 +2010,7 @@
   var ptTimer = null;
   function partnerSync() {
     var P = window.NRPartner; if (!ptOn() || !S.plan || S.demo || !S.profile.partnerEmail) return;
-    clearTimeout(ptTimer); setTimeout(duoTick, 0);
+    clearTimeout(ptTimer); setTimeout(function () { duoTick(); teamTick(); }, 0);
     ptTimer = setTimeout(function () { try { var t = today(), ann = E.annotate(S.plan, S.acts, t), d = partnerShareData(ann, t); if (d) P.share(S.profile.name || '', S.profile.partnerEmail, d); } catch (e) { /* later */ } }, 4000);
   }
 
@@ -2383,6 +2443,8 @@
       case 'mc-float': { var m7 = mcData(); m7.float = m7.float === false; persist({ profile: true }); render(); toast(m7.float ? 'Je mascotte staat weer op Vandaag. Sleep hem waar je wilt.' : 'Je mascotte staat niet meer op Vandaag.'); break; }
       case 'mc-lock': { var it6 = window.NRMascot.BY[b.getAttribute('data-v')]; if (it6) toast('🔒 ' + it6.name + ': ' + window.NRMascot.reqText(it6) + '.'); break; }
       case 'duo-open': case 'duo-close': case 'duo-day': case 'duo-km': case 'duo-ask': case 'duo-yes': case 'duo-no': case 'duo-off': case 'duo-ok': case 'duo-mail': duoAct(b.getAttribute('data-a'), b); break;
+      case 'hf-geef': { var hp = duoP(), hr = hp && hp.data.lr, he = b.getAttribute('data-v'); if (!hr || !HF[he]) break; S.profile.hf = { d: hr.d, e: he }; persist({ profile: true }); render(); toast(duoWho() + ' ziet je ' + HF[he][1] + ' bij het openen van NickelRun. ' + HF[he][0]); break; }
+      case 'hf-ok': { var hn = hfNieuw(today()); if (hn) { S.profile.hfOk = hn.d + hn.e; persist({ profile: true }); confetti(); } render(); break; }
       case 'pt-nodig': ptNodig(); break;
       case 'pt-koppel': { var pv = ptVan(); if (!pv) break; S.profile.partnerEmail = pv.email; persist({ profile: true }); render(); toast(S.plan ? 'Gekoppeld!' : 'Gekoppeld! Maak nog een schema, dan kunnen jullie samen lopen.'); break; }
       case 'pt-nee': { var pn = ptVan(); try { if (pn) localStorage.setItem('sr:pt:nee', pn.email); } catch (e) { /* geen opslag */ } render(); break; }

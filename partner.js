@@ -20,6 +20,10 @@
       var tussen = function (v, a, b) { v = Number(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : a; };
       o.duo = { id: u.id, d: u.d, st: u.st, km: tussen(u.km, 2, 42), lo: tussen(u.lo, 150, 900), hi: tussen(u.hi, 150, 900) };
     }
+    var DAG = /^20\d\d-[01]\d-[0-3]\d$/, num = function (v, b) { v = Number(v); return isFinite(v) && v > 0 ? Math.min(v, b) : 0; };
+    o.tm = (Array.isArray(d.tm) ? d.tm : []).slice(0, 2).filter(function (x) { return x && DAG.test(x.wk); }).map(function (x) { return { wk: x.wk, km: num(x.km, 500), pk: num(x.pk, 500) }; });
+    if (d.lr && typeof d.lr === 'object' && DAG.test(d.lr.d)) o.lr = { d: d.lr.d, km: num(d.lr.km, 500) };
+    if (d.hf && typeof d.hf === 'object' && DAG.test(d.hf.d) && /^(five|vuur|hart)$/.test(d.hf.e)) o.hf = { d: d.hf.d, e: d.hf.e };
     return { email: String(p.email || '').toLowerCase(), name: String(p.name || '').slice(0, 40), data: o, updated_at: p.updated_at };
   }
   async function load() {
