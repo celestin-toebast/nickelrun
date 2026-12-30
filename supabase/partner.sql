@@ -35,9 +35,9 @@ alter table public.nr_share enable row level security;
 create policy "share lezen" on public.nr_share for select to authenticated
   using (user_id = auth.uid() or lower(partner_email) = lower(auth.jwt()->>'email'));
 create policy "share zetten" on public.nr_share for insert to authenticated
-  with check (user_id = auth.uid());
+  with check (user_id = auth.uid() and lower(email) = lower(auth.jwt()->>'email'));
 create policy "share bijwerken" on public.nr_share for update to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = auth.uid()) with check (user_id = auth.uid() and lower(email) = lower(auth.jwt()->>'email'));
 create policy "share wissen" on public.nr_share for delete to authenticated
   using (user_id = auth.uid());
 revoke all on public.nr_share from anon, authenticated;
