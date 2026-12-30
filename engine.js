@@ -588,6 +588,10 @@
     return rebuild(plan, spec, todayStr);
   }
   /* toch niet samen: de training zelf blijft staan, alleen een speciaal toegevoegde loop gaat weer weg */
+  function duoName(plan, date, who, todayStr) {
+    var spec = cloneSpec(plan); if (!spec.duo || !spec.duo[date]) return plan;
+    spec.duo[date].who = who; return rebuild(plan, spec, todayStr);
+  }
   function clearDuo(plan, date, todayStr) {
     var spec = cloneSpec(plan), d = spec.duo && spec.duo[date]; if (!d) return plan;
     delete spec.duo[date]; if (d.extra && spec.extras && date >= todayStr) delete spec.extras[date];
@@ -1123,7 +1127,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, teamWeek: teamWeek, duoFit: duoFit, setDuo: setDuo, clearDuo: clearDuo, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, teamWeek: teamWeek, duoFit: duoFit, setDuo: setDuo, clearDuo: clearDuo, duoName: duoName, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
