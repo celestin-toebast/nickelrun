@@ -1122,14 +1122,17 @@
   }
   function woBody(w) {
     var act = w.actual, st = w.state || 'upcoming', ana = act && (st === 'done' || st === 'partial') ? E.analyzeWorkout(w, maxHr()) : null, b = '';
+    /* kun je iets doen, dan bovenaan; is het alleen uitleg, dan onderaan */
+    var sam = S.tab === 'schema' && (st === 'today' || st === 'upcoming') && !act ? duoKal(w.date, w) : '', kn = sam.indexOf('<button') >= 0;
     if (st === 'today') b += cheer(w);
     b += '<div class="k" style="margin-top:4px">' + esc(keyLine(w)) + '</div>';
     if (act) b += '<div class="g" style="margin-top:4px">Gelopen: <b>' + kmS(act.km) + ' km</b>' + (act.pace ? ' · ' + E.fmtPace(act.pace) + '/km' : '') + (act.hr ? ' · ♥ ' + act.hr : '') + '</div>';
     else if (onWatch(w)) b += '<div class="small" style="margin-top:4px;color:var(--ok)">⌚ Staat op je Garmin</div>';
     if (ana) b += '<div class="sec"><div class="sh">Analyse ' + scoreChip(ana) + '</div><ul class="notes">' + ana.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>';
     if (act && act.laps && act.laps.length) b += lapTable(w, act.laps);
-    b += duoNote(w) + '<div class="sec"><div class="sh">Stappen</div><ul class="steps">' + stepLines(w.steps) + '</ul></div>';
+    b += duoNote(w) + (kn ? sam : '') + '<div class="sec"><div class="sh">Stappen</div><ul class="steps">' + stepLines(w.steps) + '</ul></div>';
     if (!act) b += whyHtml(w);
+    if (sam && !kn) b += sam;
     b += editCtl(w);
     return b;
   }
@@ -1490,7 +1493,8 @@
       var dd = E.addDays(start, i), d = E.ymd(dd), wos = wk.workouts.filter(function (w) { return w.date === d; }), acts = byD[d] || [];
       var tiles = wos.map(woTile).join('') + acts.map(actTile).join(''), bt = bkDay(d, t, bkw);
       over.forEach(function (x) { if (x.date === d) bt += '<div class="tl t-act"><div class="ts"><span class="tb"></span><span class="tt"><b>Overgeslagen</b></span><button class="btn" data-a="wo-edit" data-o="' + x.orig + '" data-x="unskip">Terug</button></div></div>'; });
-      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles + bt || '<span class="rest">Rustdag</span>') + (tiles ? '' : (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' : '')) + '</div></div>' + (S.exAdd === d ? exChooser(d) : '');
+      var dr = !tiles && d >= t && !wos.length ? duoRust(d, t) : { knop: '', blok: '' };
+      h += '<div class="cd' + (d === t ? ' today' : '') + (d < t ? ' past' : '') + '" data-d="' + d + '" data-w="' + wk.idx + '"><div class="cdd"><span>' + esc(E.DOW[i]) + '</span><b>' + dd.getDate() + '</b></div><div class="cdt">' + (tiles + bt || '<span class="rest">Rustdag</span>') + (tiles ? '' : (d >= t && !wos.length ? '<button class="ex-add" data-a="ex-open" data-d="' + d + '" aria-label="Extra training op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">+ Extra</button>' + dr.knop : '')) + '</div></div>' + dr.blok + (S.exAdd === d ? exChooser(d) : '');
     }
     var r = weekDaysRow(S.plan, wk, cur);
     if (r) h += '<details class="wkedit" data-k="wkedit-' + wk.idx + '"><summary>Loopdagen van deze week aanpassen</summary>' + r + '</details>';
@@ -1806,8 +1810,13 @@
   }
   function duoNote(w) { return w.duo ? '<p class="small" style="margin:8px 0">👟 <b>' + kmS(w.duo.km) + ' km samen met ' + esc(w.duo.who) + '</b>, op het tempo van de langzaamste van jullie twee.' + (w.duo.rest ? ' Daarna nog ' + kmS(w.duo.rest) + ' km alleen.' : '') + '</p>' : ''; }
   function duoMine(d) { var x = null; S.plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === d && w.duo) x = w; }); }); return x; }
+  /* staat er een vraag van de ander open? */
+  function duoVraag(t) {
+    var p = duoP(), v = p && p.data.duo, m = S.profile.duo;
+    return !v || v.st !== 'vraag' || v.d < t || (m && m.id === v.id) || (m && m.st === 'ja' && m.d >= t) ? null : v;
+  }
   function duoInvite(t) {
-    var p = duoP(), v = p && p.data.duo, m = S.profile.duo; if (!v || v.st !== 'vraag' || v.d < t || (m && m.id === v.id) || (m && m.st === 'ja' && m.d >= t)) return '';
+    var v = duoVraag(t); if (!v) return '';
     var f = E.duoFit(S.plan, v.d, t, duoRan()), P = S.plan.paces, km = f.no ? 0 : Math.max(2, Math.min(v.km, f.km)), nm = esc(duoWho());
     return '<div class="card pt-msg"><div class="tag">👟 Samen lopen</div><h2 style="margin:4px 0 6px">' + nm + ' wil ' + esc(duoDag(v.d, t)) + ' samen hardlopen</h2>' +
       (f.no ? '<p style="margin:0 0 10px">Dat past niet in jouw schema: ' + esc(f.no) + ' Spreek samen een andere dag af.</p><div class="row"><button class="btn primary" data-a="duo-no">Doorgeven dat het niet past</button></div>' :
@@ -1838,8 +1847,8 @@
   /* nog niet klaar om samen te lopen: zeg wat er mist */
   function duoMist() {
     var P = window.NRPartner; if (!ptOn() || !P.state.loaded || S.demo || ptVan()) return '';
-    var em = (S.profile.partnerEmail || '').trim(); if (!em && !S.duoAsk) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen met je partner</button>';
-    if (!S.duoAsk) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen: nog één stap</button>';
+    var em = (S.profile.partnerEmail || '').trim(); if (!em && (!S.duoAsk || S.duoAsk.kal)) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen met je partner</button>';
+    if (!S.duoAsk || S.duoAsk.kal) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen: nog één stap</button>';
     return '<div class="card"><div class="tag">👟 Samen lopen</div>' + (em ?
       '<p style="margin:6px 0 10px">Je partner (' + esc(em) + ') is nog niet gekoppeld. Stuur een uitnodiging via mail of WhatsApp. Je partner logt in, tikt op "Ja, koppelen" en heeft ook een schema nodig.</p>' :
       '<p style="margin:6px 0 10px">Vul eerst het e-mailadres in waarmee je partner inlogt.</p>') +
@@ -1856,17 +1865,43 @@
       if (m.st === 'weg' && m.by === 'p') return kop + '<p style="margin:6px 0 10px">Samen lopen ' + dg + ' gaat niet door: ' + nm + ' heeft afgezegd of de training verplaatst.</p><button class="btn" data-a="duo-ok">Oké</button></div>';
     }
     if (duoInvite(t)) return '';
-    var o = S.duoAsk; if (!o) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen met ' + nm + '</button>';
+    var o = S.duoAsk; if (!o || o.kal) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen met ' + nm + '</button>';
     var ran = duoRan(), f = E.duoFit(S.plan, o.d, t, ran), h = kop + '<h2 style="margin:4px 0 8px">Wanneer lopen jullie samen?</h2><div class="days">';
     for (var i = 0; i < 7; i++) { var d = E.ymd(E.addDays(E.parseYmd(t), i)); h += '<button type="button" data-a="duo-day" data-d="' + d + '" aria-pressed="' + (d === o.d) + '"' + (d === o.d ? ' class="on"' : '') + '>' + (i ? esc(E.DOW[(E.parseYmd(d).getDay() + 6) % 7]) + ' ' + E.parseYmd(d).getDate() : 'Vandaag') + '</button>'; }
-    h += '</div>';
+    return h + '</div>' + duoForm(o, f, t) + '</div>';
+  }
+  /* afstand kiezen en vragen: op Vandaag en bij een dag in de kalender */
+  function duoForm(o, f, t) {
+    var nm = esc(duoWho()), h = '';
     if (f.no) h += '<p style="margin:10px 0">' + esc(f.no) + ' Kies een andere dag.</p>';
     else {
       var km = duoKm(o, f);
       h += '<div class="row" style="margin:12px 0 4px;align-items:center"><button class="btn" data-a="duo-km" data-v="-0.5" aria-label="Korter">−</button><b style="min-width:64px;text-align:center">' + kmS(km) + ' km</b><button class="btn" data-a="duo-km" data-v="0.5" aria-label="Langer">+</button><span class="small muted">samen</span></div>' +
         '<p class="small muted" style="margin:0 0 10px">' + esc(duoHoe(f, t)) + ' Is ' + nm + ' korter of langzamer, dan past de app het stuk samen daarop aan.</p>';
     }
-    return h + '<div class="row">' + (f.no ? '' : '<button class="btn primary" data-a="duo-ask">Vraag ' + nm + '</button>') + '<button class="btn" data-a="duo-close">Sluiten</button></div></div>';
+    return h + '<div class="row">' + (f.no ? '' : '<button class="btn primary" data-a="duo-ask">Vraag ' + nm + '</button>') + '<button class="btn" data-a="duo-close">Sluiten</button></div>';
+  }
+  /* rustdag in de kalender (deze en volgende week): kleine knop, en daaronder het formulier of de stand */
+  function duoRust(d, t) {
+    var m = S.profile.duo, o = S.duoAsk, zelf = m && m.d === d && m.st === 'vraag';
+    if (!duoP() || S.demo || d < t || d > E.ymd(E.addDays(E.parseYmd(t), 13)) || d > S.plan.raceDate) return { knop: '', blok: '' };
+    if (zelf || (o && o.kal && o.d === d)) return { knop: '', blok: '<div class="card duo-rust">' + duoKal(d) + '</div>' };
+    if (duoVraag(t) || (m && m.d >= t && (m.st === 'vraag' || m.st === 'ja'))) return { knop: '', blok: '' };
+    return { knop: '<button class="ex-add" data-a="duo-open" data-d="' + d + '" aria-label="Samen lopen op ' + esc(fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })) + '">👟 Samen</button>', blok: '' };
+  }
+  /* in de kalender: vraag je partner mee op precies deze dag */
+  function duoKal(d, w) {
+    var t = today(), p = duoP(); if (!ptOn() || S.demo || !S.plan || d < t) return '';
+    var kop = '<div class="sec duo-kal"><div class="sh">Samen lopen</div>', m = S.profile.duo, o = S.duoAsk;
+    if (!p) return w && (S.profile.partnerEmail || '').trim() && window.NRPartner.state.loaded ? kop + '<p class="small muted" style="margin:0">Dit kan zodra je partner gekoppeld is. Kijk bij Meer.</p></div>' : '';
+    var nm = esc(duoWho()), bezet = m && m.d >= t && (m.st === 'vraag' || m.st === 'ja');
+    if (bezet && m.d === d) return kop + (m.st === 'vraag' ? '<p class="small" style="margin:0 0 8px">Gevraagd: ' + kmS(m.km) + ' km samen. ' + nm + ' moet nog antwoorden.</p><button class="btn" data-a="duo-off">Vraag intrekken</button>' : '<button class="btn" data-a="duo-off">Toch niet samen</button>') + '</div>';
+    if (bezet) return w ? kop + '<p class="small muted" style="margin:0">' + (m.st === 'ja' ? 'Jullie lopen al samen op ' : 'Je hebt ' + nm + ' al gevraagd voor ') + esc(fmtD(m.d, { weekday: 'long', day: 'numeric', month: 'long' })) + '. Eén afspraak tegelijk.</p></div>' : '';
+    if (duoVraag(t)) return w ? kop + '<p class="small" style="margin:0">' + nm + ' heeft jou al gevraagd. Geef eerst antwoord op Vandaag.</p></div>' : '';
+    var f = E.duoFit(S.plan, d, t, duoRan());
+    if (f.no) return kop + '<p class="small muted" style="margin:0">' + esc(f.no) + ' Kies voor samen een rustige dag.</p></div>';
+    if (o && o.kal && o.d === d) return kop + duoForm(o, f, t) + '</div>';
+    return kop + '<button class="btn" data-a="duo-open" data-d="' + esc(d) + '">👟 Samen met ' + nm + '</button></div>';
   }
   function duoKm(o, f) { return Math.max(2, Math.min(f.km, o.km || f.km)); }
   function duoSave(m, plan) {
@@ -1877,7 +1912,7 @@
   function duoAct(a, b) {
     if (a === 'duo-mail') { S.duoAsk = null; S.tab = 'instellingen'; render(); var pm = document.querySelector('[data-pt=email]'); if (pm) { pm.scrollIntoView({ block: 'center' }); pm.focus({ preventScroll: true }); } return; }
     var t = today(), m = S.profile.duo, p = duoP(), v = p && p.data.duo, P = S.plan.paces, nm = duoWho();
-    if (a === 'duo-open') S.duoAsk = { d: t }; else if (a === 'duo-close') S.duoAsk = null;
+    if (a === 'duo-open') { var od = b.getAttribute('data-d'); S.duoAsk = od ? { d: od, kal: true } : { d: t }; } else if (a === 'duo-close') S.duoAsk = null;
     else if (a === 'duo-day') S.duoAsk = { d: b.getAttribute('data-d') };
     else if (a === 'duo-km') S.duoAsk.km = duoKm({ km: duoKm(S.duoAsk, E.duoFit(S.plan, S.duoAsk.d, t, duoRan())) + +b.getAttribute('data-v') }, E.duoFit(S.plan, S.duoAsk.d, t, duoRan()));
     else if (a === 'duo-ok') { delete S.profile.duo; persist({ profile: true }); }
@@ -2475,7 +2510,7 @@
     await Store.init();
     await loadData();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* niet nodig */ }
-    if (window.NRPartner) window.NRPartner.onChange(function () { if (!S.tab || S.tab === 'overzicht' || S.tab === 'instellingen') softRender(); });
+    if (window.NRPartner) window.NRPartner.onChange(function () { if (!S.tab || S.tab === 'overzicht' || S.tab === 'schema' || S.tab === 'instellingen') softRender(); else partnerSync(); });
     if (window.NRCloud) window.NRCloud.onChange(function () { if (needLogin() || S.tab === 'instellingen') softRender(); if (!needLogin()) renderChrome(); });
     if (!S.acts.length && !S.plan && /[?&#]demo/.test(location.href)) { demoOn(); return; }
     render(); await cloudFirst(); if (window.NRCloud && window.NRCloud.state.reloading) return;
