@@ -360,6 +360,7 @@
       }
       wk.workouts = applyAdjust(wk.workouts, spec, S, P);
       addExtras(wk, mon, spec, S, P);
+      wk.workouts = wk.workouts.map(function (w) { return asDuo(w, spec, P); });
       wk.workouts.forEach(function (w) {
         w.km = Math.round(stepsKm(w.steps, (P.easySlow + P.easyFast) / 2) * 10) / 10;
         w.desc = describe(w.steps);
@@ -538,6 +539,51 @@
     });
     wk.workouts.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
+  /* ---------- samen lopen met je partner (spec.duo: datum → { km, lo, hi, who, extra }) ----------
+     Het stuk samen gaat op het tempo van de langzaamste en is nooit langer dan je eigen training; de rest loop je alleen. */
+  function asDuo(w, spec, P) {
+    var d = spec.duo && spec.duo[w.date]; if (!d || (w.type !== 'easy' && w.type !== 'long')) return w;
+    var tot = stepsKm(w.steps, (P.easySlow + P.easyFast) / 2), km = Math.min(d.km, tot), rest = Math.round((tot - km) * 10) / 10;
+    var st = [{ kind: 'easy', dist: Math.round(km * 1000), pace: (d.lo + d.hi) / 2, lo: d.lo, hi: d.hi }];
+    if (rest >= 1) st.push(Steps(P).easy(rest));
+    return Object.assign({}, w, { steps: st, title: 'Samen met ' + d.who, duo: { km: Math.round(km * 10) / 10, rest: rest >= 1 ? rest : 0, who: d.who } });
+  }
+  /* Wat past er die dag? { no: reden } of { how: 'own' | 'move' | 'extra', km, orig, from, title }. ran: dagen waarop je al liep. */
+  function duoFit(plan, date, todayStr, ran) {
+    ran = ran || {};
+    var wk = plan.weeks.filter(function (x) { return date >= x.start && date <= ymd(addDays(parseYmd(x.start), 6)); })[0];
+    if (!wk || date < todayStr || date > plan.raceDate) return { no: 'Die dag valt buiten je schema.' };
+    if (ran[date]) return { no: 'Je hebt die dag al gelopen.' };
+    var p = periodFor(plan.spec, date); if (p && p.mode === 'rust') return { no: 'Je hebt dan rust ingesteld.' };
+    var w = wk.workouts.filter(function (x) { return x.date === date; })[0];
+    if (w) return w.type === 'easy' || w.type === 'long' ? { how: 'own', km: w.km, title: w.title } : { no: w.type === 'race' ? 'Dan is je wedstrijd.' : 'Dan staat er een zware training (' + w.title + ').' };
+    var c = wk.workouts.filter(function (x) { return x.type === 'easy' && !x.extra && !x.duo && x.date >= todayStr && !ran[x.date]; })
+      .sort(function (a, b) { return Math.abs(dayDiff(parseYmd(date), parseYmd(a.date))) - Math.abs(dayDiff(parseYmd(date), parseYmd(b.date))); });
+    for (var i = 0; i < c.length; i++) {
+      try {
+        var o = c[i].orig || c[i].date, q = editWorkout(plan, o, 'move', date, todayStr), nw = null;
+        q.weeks.forEach(function (x) { x.workouts.forEach(function (y) { if (y.date === date) nw = y; }); });
+        if (nw && nw.type === 'easy') return { how: 'move', km: nw.km, orig: o, from: c[i].date, title: c[i].title };
+      } catch (e) { /* volgende proberen */ }
+    }
+    return { how: 'extra', km: 5 };
+  }
+  function setDuo(plan, date, duo, todayStr, ran) {
+    var f = duoFit(plan, date, todayStr, ran); if (f.no) throw new Error(f.no);
+    var km = Math.max(2, Math.min(duo.km, f.km));
+    if (f.how === 'move') plan = editWorkout(plan, f.orig, 'move', date, todayStr);
+    if (f.how === 'extra') plan = addExtra(plan, date, km, todayStr);
+    var spec = cloneSpec(plan); spec.duo = spec.duo || {};
+    Object.keys(spec.duo).forEach(function (d) { if (d < ymd(addDays(parseYmd(todayStr), -14))) delete spec.duo[d]; });
+    spec.duo[date] = { km: km, lo: duo.lo, hi: duo.hi, who: duo.who }; if (f.how === 'extra') spec.duo[date].extra = true;
+    return rebuild(plan, spec, todayStr);
+  }
+  /* toch niet samen: de training zelf blijft staan, alleen een speciaal toegevoegde loop gaat weer weg */
+  function clearDuo(plan, date, todayStr) {
+    var spec = cloneSpec(plan), d = spec.duo && spec.duo[date]; if (!d) return plan;
+    delete spec.duo[date]; if (d.extra && spec.extras && date >= todayStr) delete spec.extras[date];
+    return rebuild(plan, spec, todayStr);
+  }
   function addExtra(plan, date, km, todayStr) {
     if (date < todayStr) throw new Error('Een extra training kan alleen vandaag of later.');
     var taken = false; plan.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === date) taken = true; }); });
@@ -700,7 +746,7 @@
       }
       if (best) { out[w.orig || w.date] = { act: 'move', to: best.d, why: best.s ? (zwaar ? 'Er ligt geen andere zware training naast.' : 'Er blijft genoeg rust over in je week.') : 'De dag ervoor en erna loop je niet, dus je bent uitgerust.' }; return; }
       if (zwaar) {
-        var ruil = wk.workouts.filter(function (x) { return x.type === 'easy' && !x.period && (x.state === 'upcoming' || (x.state === 'today' && !o.late)) && !hard(at(x.date, -1)) && !hard(at(x.date, 1)); })[0];
+        var ruil = wk.workouts.filter(function (x) { return x.type === 'easy' && !x.duo && !x.period && (x.state === 'upcoming' || (x.state === 'today' && !o.late)) && !hard(at(x.date, -1)) && !hard(at(x.date, 1)); })[0];
         if (ruil) { out[w.orig || w.date] = { act: 'instead', to: ruil.date, drop: ruil.orig || ruil.date, dropTitle: ruil.title, why: 'Deze training is belangrijker dan een rustige loop, en zo blijft je week even druk.' }; return; }
       }
       skip(zwaar ? 'Er is geen dag meer vrij zonder twee zware dagen achter elkaar. Pak gewoon de volgende training weer op.' : 'Eén rustige loop missen maakt voor je conditie bijna niets uit. Pak gewoon de volgende training weer op.');
@@ -1068,7 +1114,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, duoFit: duoFit, setDuo: setDuo, clearDuo: clearDuo, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;

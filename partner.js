@@ -16,6 +16,10 @@
       Object.keys(m.eq && typeof m.eq === 'object' ? m.eq : {}).forEach(function (k) { var it = M && M.BY[m.eq[k]]; if (it && it.slot === k) eq[k] = it.id; });
       o.mc = { sp: M && Object.prototype.hasOwnProperty.call(M.SPECIES, m.sp) ? m.sp : 'vos', col: /^#[0-9a-f]{3,8}$/i.test(m.col || '') ? m.col : '', nm: String(m.nm || '').slice(0, 20), eq: eq, l: Math.max(1, Math.min(1000, Math.floor(+m.l || 1))) };
     }
+    var u = d.duo; if (u && typeof u === 'object' && /^[a-z0-9]{6,20}$/.test(u.id) && /^20\d\d-[01]\d-[0-3]\d$/.test(u.d) && /^(vraag|ja|nee|weg)$/.test(u.st)) {
+      var tussen = function (v, a, b) { v = Number(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : a; };
+      o.duo = { id: u.id, d: u.d, st: u.st, km: tussen(u.km, 2, 42), lo: tussen(u.lo, 150, 900), hi: tussen(u.hi, 150, 900) };
+    }
     return { email: String(p.email || '').toLowerCase(), name: String(p.name || '').slice(0, 40), data: o, updated_at: p.updated_at };
   }
   async function load() {
@@ -46,12 +50,13 @@
     P.msgs.forEach(function (m) { if (m.id === id) m.read_at = new Date().toISOString(); }); emit();
   }
   async function share(name, partnerEmail, data) {
-    if (!N.state.sess || !P.ok) return;
-    var key = JSON.stringify([name, partnerEmail, data]); if (key === P.last) return;
+    if (!N.state.sess || !P.ok) return false;
+    var key = JSON.stringify([name, partnerEmail, data]); if (key === P.last) return true;
     try {
       var r = await N.req('/rest/v1/nr_share?on_conflict=user_id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: uid(), email: N.jwtEmail(), partner_email: String(partnerEmail || '').trim().toLowerCase(), name: name || '', data: data, updated_at: new Date().toISOString() }) });
       if (r.ok) P.last = key;
-    } catch (e) { /* later */ }
+      return r.ok;
+    } catch (e) { return false; /* later */ }
   }
   window.NRPartner = { state: P, load: load, send: send, markRead: markRead, share: share, onChange: function (f) { ls.push(f); } };
   if (N.state.sess) setTimeout(load, 1200);
