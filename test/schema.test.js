@@ -88,3 +88,41 @@ test('achteraf overslaan verbergt niet dat je minder liep: het schema wordt net 
   let p = E.editWorkout(p0, DI, 'skip', null, nu); p = E.editWorkout(p, p.weeks[1].workouts.slice(-1)[0].date, 'move', nu, nu);
   const a = E.adaptPlan(p0, acts, {}, ma), b = E.adaptPlan(p, acts, {}, ma); assert.ok(/volume/.test(a.changes.join())); assert.deepStrictEqual(b.changes, a.changes);
 });
+const voorstel = (p, nu, o, acts) => E.adviseMissed(E.annotate(p, acts || [], nu), nu, o);
+const loop = d => ({ id: d, start: new Date(d + 'T09:00:00') / 1000, sport: 'run', dist: 12000, dur: 4500, avgHr: 140, bests: {} });
+const zetType = (p, d, type) => { p = JSON.parse(JSON.stringify(p)); op(p, d)[0].type = type; return p; };
+test('voorstel bij gemist: vrije dag zonder zware buur, anders ruilen of overslaan', () => {
+  // di zwaar gemist, do rustig, zo lang. Op wo: vrijdag ligt niet naast iets zwaars, woensdag ook niet
+  let p = zetType(zetType(plan(), DI, 'intervals'), DO, 'easy');
+  assert.deepStrictEqual([voorstel(p, WO)[DI].act, voorstel(p, WO)[DI].to], ['move', WO]);
+  assert.strictEqual(voorstel(p, WO, { late: true })[DI].to, '2027-01-08');
+  // do ook zwaar: wo en vr vallen af, za ligt naast de lange loop, en er is geen rustige loop om te ruilen
+  assert.strictEqual(voorstel(zetType(p, DO, 'tempo'), WO)[DI].act, 'skip');
+  assert.strictEqual(voorstel(p, WO, { risk: true })[DI].act, 'skip');
+});
+test('voorstel ruilen: rustige loop vervalt, gemiste training komt op die dag', () => {
+  // ma, wo, vr, zo: elke vrije dag zou drie op rij geven
+  let p = plan(null, null, [0, 2, 4, 6]); ['2027-01-04', WO, '2027-01-08'].forEach((d, i) => { p = zetType(p, d, i ? 'easy' : 'tempo'); });
+  const v = voorstel(p, WO, { ran: { [DI]: 1 } })['2027-01-04']; assert.deepStrictEqual([v.act, v.to, v.drop], ['instead', WO, WO]);
+  const q = E.replaceWith(p, '2027-01-04', v.drop, v.to, WO); uniek(q); assert.strictEqual(week(q, 1).length, 3); assert.strictEqual(op(q, WO)[0].orig, '2027-01-04');
+  assert.deepStrictEqual(E.skipped(q, WO).map(x => x.orig), [WO]);
+});
+test('na één ingehaalde training stelt hij voor de volgende over te slaan', () => {
+  let p = plan(null, null, [0, 1, 3, 6]); const v = voorstel(p, WO), k = Object.keys(v); assert.strictEqual(k.length, 2);
+  p = E.editWorkout(p, k[0], 'move', '2027-01-08', WO); assert.strictEqual(voorstel(p, WO)[k[1]].act, 'skip');
+});
+test('voorstel is altijd uitvoerbaar en veilig, op elke dag van elke week', () => {
+  let n = { move: 0, instead: 0, skip: 0 };
+  [[1, 3, 6], [0, 2, 4, 6], [1, 2, 3, 5, 6], [5, 6]].forEach(days => ['5k', '10k', 'half'].forEach(g0 => { const p = plan(g0, '2027-04-25', days); p.weeks.forEach((w, wi) => { if (!wi) return; for (let i = 1; i < 7; i++) {
+    const nu = E.ymd(E.addDays(E.parseYmd(w.start), i)), acts = p.weeks.slice(0, wi).flatMap(x => x.workouts.map(y => loop(y.date))), a = voorstel(p, nu, {}, acts), ks = Object.keys(a);
+    assert.strictEqual(ks.length, w.workouts.filter(x => x.date < nu && x.type !== 'race').length); assert.ok(ks.filter(k => a[k].act !== 'skip').length <= 1);
+    ks.forEach(k => { const v = a[k]; n[v.act]++; const q = v.act === 'instead' ? E.replaceWith(p, k, v.drop, v.to, nu) : E.editWorkout(p, k, v.act, v.to, nu); uniek(q);
+      if (v.act === 'skip') return; const me = op(q, v.to)[0]; assert.ok(me && v.to >= nu && v.to <= E.ymd(E.addDays(E.parseYmd(w.start), 6)));
+      if (me.type !== 'easy') [-1, 1].forEach(s => op(q, E.ymd(E.addDays(E.parseYmd(v.to), s))).forEach(b => assert.ok(b.type === 'easy' || b.date < nu, k + ' ' + v.to + ' ' + b.type))); });
+  } }); }));
+  assert.ok(n.move && n.skip, JSON.stringify(n));
+});
+test('gemiste training verdwijnt niet stil als je loopdagen intussen zijn gewijzigd', () => {
+  const p = E.setWeekDays(plan(), 1, [2, 4, 6], 6, WO); assert.strictEqual(op(p, DI).length, 1);
+  assert.throws(() => E.editWorkout(p, DI, 'move', '2027-01-07', WO), /past niet meer/); assert.strictEqual(op(E.editWorkout(p, DI, 'skip', null, WO), DI).length, 0);
+});

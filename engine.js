@@ -648,7 +648,10 @@
     if (act === 'move') {
       if (to < todayStr) throw new Error('Verplaatsen kan alleen naar vandaag of later.');
       moveTo(to);
-      return rebuild(plan, spec, todayStr);
+      var res = rebuild(plan, spec, todayStr);
+      // na het wijzigen van je loopdagen kan een gemiste training niet meer in het schema zitten: dan niet stil laten verdwijnen
+      if (from < todayStr && me && !res.weeks.some(function (wk) { return wk.workouts.some(function (w) { return w.date === to && (w.orig || w.date) === orig; }); })) throw new Error('Deze training past niet meer in je aangepaste week. Sla hem over.');
+      return res;
     }
     var nw = { act: act }; if (ed && ed.to) nw.to = ed.to;
     if (act === 'short') nw.f = 0.67; else if (ed && ed.f) nw.f = ed.f;
@@ -665,6 +668,47 @@
       if (eds[o].past) { if (eds[o].past.date >= mon) out.push({ orig: o, date: eds[o].past.date }); return; } if (eds[o].act === 'skip' && d >= todayStr) out.push({ orig: o, date: d }); });
     return out;
   }
+  /* Voorstel voor gemiste trainingen van deze week. ann = annotate(plan), o: { ran: { datum: 1 } dagen waarop je al liep,
+     late: vandaag is te laat om nog te lopen, risk: belasting of pijn is al te hoog }.
+     Geeft { orig: { act: 'move' | 'instead' | 'skip', to, drop, dropTitle, why } }. 'instead' = in plaats van een rustige loop.
+     Regels: hooguit één training inhalen (de belangrijkste), nooit twee zware dagen achter elkaar, geen drie loopdagen op rij door het inhalen. */
+  function adviseMissed(ann, todayStr, o) {
+    o = o || {}; var ran = o.ran || {}, mon = ymd(mondayOf(parseYmd(todayStr))), end = ymd(addDays(parseYmd(mon), 6)), out = {}, all = {}, wk = null;
+    ann.weeks.forEach(function (w) { if (w.start === mon) wk = w; w.workouts.forEach(function (x) { all[x.date] = x; }); });
+    if (!wk) return out;
+    var rang = { long: 3, intervals: 2, tempo: 2, fartlek: 2, easy: 1 };
+    function heavy(x) { return !!x && x.type !== 'easy'; }
+    function at(d, n) { return ymd(addDays(parseYmd(d), n)); }
+    function runs(d) { var x = all[d]; return !!ran[d] || (!!x && x.state !== 'missed'); }
+    function hard(d) { var x = all[d]; return heavy(x) && x.state !== 'missed'; }
+    var miss = wk.workouts.filter(function (w) { return w.state === 'missed' && w.type !== 'race'; }).sort(function (a, b) { return (rang[b.type] || 0) - (rang[a.type] || 0) || (a.date < b.date ? 1 : -1); });
+    var al = wk.workouts.some(function (w) { return w.edited && w.orig && w.orig < todayStr && w.date >= todayStr; }); // er staat al een ingehaalde training
+    miss.forEach(function (w, i) {
+      var skip = function (why) { out[w.orig || w.date] = { act: 'skip', why: why }; };
+      if (i || al) return skip('Haal hooguit één training per week in. Alles inhalen maakt de week te zwaar.');
+      if (o.risk) return skip('Je belasting is al hoog of je had pijn. Rust levert nu meer op dan inhalen.');
+      if (w.period || w.ramp) return skip('Je zit in een rustige periode. Dan hoef je niets in te halen.');
+      for (var k = 0; k < 8; k++) { var rd = all[at(todayStr, k)]; if (rd && rd.type === 'race') return skip('Je wedstrijd is binnen een week. Uitgerust starten is nu belangrijker.'); }
+      var zwaar = heavy(w), best = null;
+      for (var d = todayStr; d <= end; d = at(d, 1)) {
+        if (all[d] || ran[d] || (d === todayStr && o.late)) continue;
+        var a = at(d, -1), b = at(d, 1);
+        if (zwaar && (hard(a) || hard(b))) continue;
+        if (runs(a) && (runs(b) || runs(at(d, -2))) || runs(b) && runs(at(d, 2))) continue;
+        var s = (runs(a) ? 1 : 0) + (runs(b) ? 1 : 0);
+        if (!best || s < best.s) best = { d: d, s: s };
+      }
+      if (best) { out[w.orig || w.date] = { act: 'move', to: best.d, why: best.s ? (zwaar ? 'Er ligt geen andere zware training naast.' : 'Er blijft genoeg rust over in je week.') : 'De dag ervoor en erna loop je niet, dus je bent uitgerust.' }; return; }
+      if (zwaar) {
+        var ruil = wk.workouts.filter(function (x) { return x.type === 'easy' && !x.period && (x.state === 'upcoming' || (x.state === 'today' && !o.late)) && !hard(at(x.date, -1)) && !hard(at(x.date, 1)); })[0];
+        if (ruil) { out[w.orig || w.date] = { act: 'instead', to: ruil.date, drop: ruil.orig || ruil.date, dropTitle: ruil.title, why: 'Deze training is belangrijker dan een rustige loop, en zo blijft je week even druk.' }; return; }
+      }
+      skip(zwaar ? 'Er is geen dag meer vrij zonder twee zware dagen achter elkaar. Pak gewoon de volgende training weer op.' : 'Eén rustige loop missen maakt voor je conditie bijna niets uit. Pak gewoon de volgende training weer op.');
+    });
+    return out;
+  }
+  /* voorstel 'instead' uitvoeren: de rustige loop vervalt en de gemiste training komt op die dag */
+  function replaceWith(plan, orig, drop, to, todayStr) { return editWorkout(editWorkout(plan, drop, 'skip', null, todayStr), orig, 'move', to, todayStr); }
   function pastSkippedKm(plan, mon) {
     var eds = (plan.spec && plan.spec.edits) || {}, end = ymd(addDays(parseYmd(mon), 6));
     return Object.keys(eds).reduce(function (t, o) { var p = eds[o].past; return t + (p && p.date >= mon && p.date <= end ? p.km : 0); }, 0);
@@ -1024,7 +1068,7 @@
     loadRatio: loadRatio, fitnessTrend: fitnessTrend, recentAvgKm: recentAvgKm, isDuplicate: isDuplicate,
     GOALS: GOALS, buildPlan: buildPlan, annotate: annotate, adaptPlan: adaptPlan, currentWeekIdx: currentWeekIdx,
     stepsKm: stepsKm, describe: describe, exportIcs: exportIcs, fitWorkout: fitWorkout, fitFileName: fitFileName, placeRoles: placeRoles, setWeekDays: setWeekDays,
-    editWorkout: editWorkout, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
+    editWorkout: editWorkout, adviseMissed: adviseMissed, replaceWith: replaceWith, skipped: skipped, linkRun: linkRun, unlinkRun: unlinkRun, calmWeek: calmWeek, editKm: editKm, addExtra: addExtra, setBaseDays: setBaseDays, rebuild: rebuild, analyzeWorkout: analyzeWorkout, flatSteps: flatSteps, setPeriod: setPeriod, activePeriod: activePeriod, PERIOD: PERIOD,
     useCore: function (c) { CORE = c || null; }, hasCore: function () { return !!CORE; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LCEngine = api;
