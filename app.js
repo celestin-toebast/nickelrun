@@ -1416,7 +1416,7 @@
     persist({ plan: true }); render(); toast('Geruild. De rustige loop is overgeslagen.');
   }
   function viewOverview() {
-    if (!S.acts.length && !S.plan) return xmasBanner() + viewWelcome();
+    if (!S.acts.length && !S.plan) return ptVraag() + xmasBanner() + viewWelcome();
     var t = today(), ann = S.plan ? E.annotate(S.plan, S.acts, t) : null;
     var weekly = E.weeklySeries(S.acts, S.profile, t, 12), cur = weekly[weekly.length - 1];
     var ci = S.plan ? liveWeek(S.plan, t) : -1, klaar = S.plan && ci < 0 && t > S.plan.raceDate, curWk = ann && ci >= 0 ? ann.weeks[ci] : null;
@@ -1426,7 +1426,7 @@
     if (curWk) curWk.workouts.forEach(function (w) { allN++; if (w.state === 'done' || w.state === 'partial') doneN++; });
     h += '<div class="wkhead">' + ring(pk ? cur.km / pk : 0, 64) + '<div><div class="muted small">' + (nm ? 'Hoi ' + nm + ' · ' : '') + esc(fmtD(t, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
       '<div class="wkt">' + (curWk ? 'Week ' + (curWk.idx + 1) : 'Deze week') + '</div><div class="small"><b>' + kmS(cur.km) + '</b>' + (pk ? ' / ' + kmS(pk) : '') + ' km' + (allN ? ' · ' + doneN + ' van ' + allN + ' trainingen' : ' · ' + cur.runs + ' runs') + '</div></div></div>';
-    h += notesBox();
+    h += ptVraag() + notesBox();
     if (ann) h += nkCards(ann, t, 'foei');
     h += loadCard(weekly, curWk, t);
     var ap = S.plan && E.activePeriod(S.plan, t);
@@ -1814,20 +1814,36 @@
         '<p style="margin:0 0 4px"><b>' + kmS(km) + ' km samen, ' + duoPace(Math.max(v.lo, P.easyFast), Math.max(v.hi, P.easySlow)) + '</b></p><p class="small muted" style="margin:0 0 10px">' + esc(duoHoe(f, t)) + (f.km - km >= 1 && f.how !== 'extra' ? ' De andere ' + kmS(f.km - km) + ' km loop je daarna alleen.' : '') + '</p>' +
         '<div class="row"><button class="btn primary" data-a="duo-yes">Ja, leuk!</button><button class="btn" data-a="duo-no">Deze keer niet</button></div>') + '</div>';
   }
+  /* iemand heeft jouw adres ingevuld en jij nog niets: met één tik terugkoppelen */
+  function ptVan() {
+    if (!ptOn() || S.demo || (S.profile.partnerEmail || '').trim()) return null;
+    var nee = ''; try { nee = localStorage.getItem('sr:pt:nee') || ''; } catch (e) { /* geen opslag */ }
+    return (window.NRPartner.state.partners || []).filter(function (x) { return x.email && x.email !== nee; })[0] || null;
+  }
+  function ptVraag() {
+    var p = ptVan(); if (!p) return '';
+    return '<div class="card pt-msg"><div class="tag">👟 Uitnodiging</div><h2 style="margin:4px 0 6px">Koppelen met ' + esc((p.name || 'je partner').trim().split(' ')[0]) + '?</h2><p style="margin:0 0 4px"><b>' + esc(p.email) + '</b></p><p class="small muted" style="margin:0 0 10px">Jullie zien dan elkaars weekoverzicht en kunnen elkaar vragen om samen te lopen. Ken je dit adres niet, kies dan Nee.</p>' +
+      '<div class="row"><button class="btn primary" data-a="pt-koppel">Ja, koppelen</button><button class="btn" data-a="pt-nee">Nee</button></div></div>';
+  }
+  function ptNodig() {
+    var tx = 'Zullen we samen hardlopen? Ik gebruik NickelRun en heb je uitgenodigd.\n\n1. Open ' + location.origin + '/\n2. Log in met dit adres: ' + (S.profile.partnerEmail || '') + '\n3. Tik op "Ja, koppelen"' + ((S.profile.name || '').trim() ? '\n\n' + S.profile.name.trim() : '');
+    if (navigator.share) { navigator.share({ title: 'Samen hardlopen met NickelRun', text: tx }).catch(function (e) { if (e && e.name !== 'AbortError') toast('Delen lukte niet.'); }); return; }
+    location.href = 'mailto:' + encodeURIComponent(S.profile.partnerEmail || '') + '?subject=' + encodeURIComponent('Samen hardlopen met NickelRun') + '&body=' + encodeURIComponent(tx);
+  }
   function duoStatus() {
     var P = window.NRPartner, p = duoP(), em = (S.profile.partnerEmail || '').trim(); if (!P.state.loaded) return '';
     if (p) return '<div class="notice ok"><b class="k">✓ Gekoppeld met ' + esc(duoWho()) + '</b>' + (p.updated_at ? 'Laatst bijgewerkt: ' + esc(fmtD(E.ymd(new Date(p.updated_at)), { weekday: 'long', day: 'numeric', month: 'long' })) + '.' : '') + '</div>';
-    return '<div class="notice"><b class="k">Nog niet gekoppeld</b>' + (!em ? 'Vul hieronder het adres van je partner in.' : !S.plan ? 'Maak eerst zelf een schema.' : 'Je partner moet NickelRun openen, een schema hebben en bij Meer jouw adres invullen: <b>' + esc(window.NRCloud.jwtEmail() || '') + '</b>') + '</div>';
+    return '<div class="notice"><b class="k">Nog niet gekoppeld</b>' + (!em ? 'Vul hieronder het adres van je partner in.' : !S.plan ? 'Maak eerst zelf een schema.' : 'Je partner moet NickelRun openen, op "Ja, koppelen" tikken en een schema hebben.<div class="row" style="margin-top:8px"><button class="btn" data-a="pt-nodig">Stuur uitnodiging</button></div>') + '</div>';
   }
   /* nog niet klaar om samen te lopen: zeg wat er mist */
   function duoMist() {
-    var P = window.NRPartner; if (!ptOn() || !P.state.loaded || S.demo) return '';
+    var P = window.NRPartner; if (!ptOn() || !P.state.loaded || S.demo || ptVan()) return '';
     var em = (S.profile.partnerEmail || '').trim(); if (!em && !S.duoAsk) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen met je partner</button>';
     if (!S.duoAsk) return '<button class="btn duo-open" data-a="duo-open">👟 Samen lopen: nog één stap</button>';
     return '<div class="card"><div class="tag">👟 Samen lopen</div>' + (em ?
-      '<p style="margin:6px 0 10px">Je partner is nog niet gekoppeld. Laat ' + esc(em) + ' NickelRun openen, een schema maken en bij Meer → Samen met je partner jouw adres invullen:<br><b>' + esc(window.NRCloud.jwtEmail() || '') + '</b></p>' :
+      '<p style="margin:6px 0 10px">Je partner (' + esc(em) + ') is nog niet gekoppeld. Stuur een uitnodiging via mail of WhatsApp. Je partner logt in, tikt op "Ja, koppelen" en heeft ook een schema nodig.</p>' :
       '<p style="margin:6px 0 10px">Vul eerst het e-mailadres in waarmee je partner inlogt.</p>') +
-      '<div class="row"><button class="btn primary" data-a="duo-mail">' + (em ? 'Adres nakijken' : 'Adres invullen') + '</button><button class="btn" data-a="duo-close">Sluiten</button></div></div>';
+      '<div class="row">' + (em ? '<button class="btn primary" data-a="pt-nodig">Stuur uitnodiging</button><button class="btn" data-a="duo-mail">Adres nakijken</button>' : '<button class="btn primary" data-a="duo-mail">Adres invullen</button>') + '<button class="btn" data-a="duo-close">Sluiten</button></div></div>';
   }
   function duoCard(t) {
     var p = duoP(); if (!p) return duoMist();
@@ -2332,6 +2348,9 @@
       case 'mc-float': { var m7 = mcData(); m7.float = m7.float === false; persist({ profile: true }); render(); toast(m7.float ? 'Je mascotte staat weer op Vandaag. Sleep hem waar je wilt.' : 'Je mascotte staat niet meer op Vandaag.'); break; }
       case 'mc-lock': { var it6 = window.NRMascot.BY[b.getAttribute('data-v')]; if (it6) toast('🔒 ' + it6.name + ': ' + window.NRMascot.reqText(it6) + '.'); break; }
       case 'duo-open': case 'duo-close': case 'duo-day': case 'duo-km': case 'duo-ask': case 'duo-yes': case 'duo-no': case 'duo-off': case 'duo-ok': case 'duo-mail': duoAct(b.getAttribute('data-a'), b); break;
+      case 'pt-nodig': ptNodig(); break;
+      case 'pt-koppel': { var pv = ptVan(); if (!pv) break; S.profile.partnerEmail = pv.email; persist({ profile: true }); render(); toast(S.plan ? 'Gekoppeld!' : 'Gekoppeld! Maak nog een schema, dan kunnen jullie samen lopen.'); break; }
+      case 'pt-nee': { var pn = ptVan(); try { if (pn) localStorage.setItem('sr:pt:nee', pn.email); } catch (e) { /* geen opslag */ } render(); break; }
       case 'pt-read': window.NRPartner.markRead(+b.getAttribute('data-id')); break;
       case 'pt-save': { var pe = (document.querySelector('[data-pt=email]') || {}).value || ''; pe = pe.trim().toLowerCase(); if (pe && !/^\S+@\S+\.\S+$/.test(pe)) { toast('Dat is geen geldig e-mailadres.'); break; } S.profile.partnerEmail = pe; persist({ profile: true }); partnerSync(); toast(pe ? 'Opgeslagen.' : 'Partner losgekoppeld.'); render(); break; }
       case 'pt-send': { var tx = document.querySelector('[data-pt=msg]'); window.NRPartner.send(S.profile.partnerEmail, tx && tx.value).then(function (ok) { if (ok) { var t2 = document.querySelector('[data-pt=msg]'); if (t2) t2.value = ''; } }); break; }
