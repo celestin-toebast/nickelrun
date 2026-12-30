@@ -126,3 +126,22 @@ test('gemiste training verdwijnt niet stil als je loopdagen intussen zijn gewijz
   const p = E.setWeekDays(plan(), 1, [2, 4, 6], 6, WO); assert.strictEqual(op(p, DI).length, 1);
   assert.throws(() => E.editWorkout(p, DI, 'move', '2027-01-07', WO), /past niet meer/); assert.strictEqual(op(E.editWorkout(p, DI, 'skip', null, WO), DI).length, 0);
 });
+const DUO = { km: 4, lo: 420, hi: 470, who: 'Nikki' };
+test('samen lopen: eigen loop, verschoven loop of extra loop, nooit een zware training', () => {
+  const p = zetType(zetType(plan(), DI, 'easy'), DO, 'intervals');
+  assert.strictEqual(E.duoFit(p, DI, T).how, 'own'); assert.match(E.duoFit(p, DO, T).no, /zware training/); assert.ok(E.duoFit(p, '2026-12-01', T).no);
+  assert.deepStrictEqual([E.duoFit(p, WO, T).how, E.duoFit(p, WO, T).orig], ['move', DI]);
+  assert.strictEqual(E.duoFit(p, '2027-01-08', '2027-01-08').how, 'extra'); assert.match(E.duoFit(p, DI, DI, { [DI]: 1 }).no, /al gelopen/);
+});
+test('samen lopen: stuk samen op rustig tempo, rest alleen, en netjes terug', () => {
+  const p0 = plan(), zo = week(p0, 1)[2], p = E.setDuo(p0, zo.date, DUO, T), w = op(p, zo.date)[0]; uniek(p);
+  assert.deepStrictEqual([w.duo.km, w.steps[0].dist, w.steps[0].lo, w.steps.length], [4, 4000, 420, 2]); assert.ok(Math.abs(w.km - zo.km) < 0.06); assert.match(w.title, /Nikki/);
+  assert.deepStrictEqual(week(E.clearDuo(p, zo.date, T), 1), week(p0, 1));
+  const x = E.setDuo(p0, '2027-01-08', DUO, '2027-01-08'); assert.strictEqual(op(x, '2027-01-08')[0].km, 4); assert.strictEqual(op(E.clearDuo(x, '2027-01-08', '2027-01-08'), '2027-01-08').length, 0);
+  assert.ok(!op(E.editWorkout(p, zo.date, 'move', '2027-01-09', T), '2027-01-09')[0].duo);
+});
+test('samen lopen past op elke dag of zegt waarom niet, en wordt nooit langer dan je eigen loop', () => {
+  ['5k', '10k', 'half', 'fit'].forEach(g0 => { const p = plan(g0, '2027-04-25', [0, 2, 4, 6]); for (let i = 0; i < 110; i++) { const d = E.ymd(E.addDays(E.parseYmd(T), i)), nu = E.ymd(E.addDays(E.parseYmd(d), -(i % 5))) < T ? T : E.ymd(E.addDays(E.parseYmd(d), -(i % 5))), f = E.duoFit(p, d, nu);
+    if (f.no) { assert.throws(() => E.setDuo(p, d, DUO, nu)); continue; }
+    const q = E.setDuo(p, d, Object.assign({}, DUO, { km: 30 }), nu), w = op(q, d)[0]; uniek(q); assert.ok(w && w.duo && w.duo.km <= f.km + 0.06, d); assert.strictEqual(q.weeks.flatMap(x => x.workouts).filter(x => x.type === 'race').length, p.weeks.flatMap(x => x.workouts).filter(x => x.type === 'race').length); } });
+});
