@@ -28,7 +28,7 @@ Trainingen gaan met één doeltempo per stap (Intervals.icu maakt er een bereik 
 Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → app), telkens als je de app opent: met beste inspanningen en per stap je tempo naast het doel (Schema → training → Wat je liep).
 
 ## Schema aanpassen
-- Per training (Schema → week → Aanpassen): verplaatsen binnen de week (staat er al een training, dan wisselen ze), rustig maken, korter (2/3), overslaan, of terug naar het origineel. Een gemiste training kun je dezelfde week nog inhalen op een vrije dag of alsnog overslaan (dan telt hij niet meer mee in het weektotaal).
+- Per training (Schema → week → Aanpassen): verplaatsen binnen de week (staat er al een training, dan wisselen ze), rustig maken, korter (2/3), overslaan, of terug naar het origineel. Een gemiste training kun je dezelfde week nog inhalen op een vrije dag of alsnog overslaan (dan telt hij niet meer mee in het weektotaal). De app doet zelf een voorstel (`adviseMissed` in engine.js): hooguit één training per week inhalen, nooit twee zware dagen achter elkaar, overslaan bij hoge belasting, pijn of een wedstrijd binnen een week.
 - Per week: loopdagen aan/uit en de dag van de lange duurloop. Losse aanpassingen in die week vervallen dan.
 - Blessure of rustiger aan (Schema): een periode met *Rustiger aan* (alles rustig, 75%), *Terugkomen na blessure* (helft, max 5 km) of *Rust*. Na rust of blessure van 5+ dagen is de week erna een rustige opbouw (80%, geen tempo).
 - Overgeslagen? In de kalender staat op die dag *Overgeslagen* met een knop om hem terug te zetten.

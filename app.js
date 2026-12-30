@@ -982,10 +982,10 @@
   function editCtl(w) {
     var t = today(), L0 = linkCtl(w, t);
     if (canCatchUp(w, t)) {
-      var fd = freeDays(w, t).filter(function (x) { return !x.taken; }), o = w.orig || w.date;
-      return L0 + '<div class="sec"><div class="sh">Gemist?</div>' + (fd.length ? '<div class="small muted" style="margin:0 0 6px">Haal hem in op een vrije dag later deze week:</div><div class="days">' +
+      var fd = freeDays(w, t).filter(function (x) { return !x.taken; }), o = w.orig || w.date, v = missAdvice(E.annotate(S.plan, S.acts, t), t)[o];
+      return L0 + '<div class="sec"><div class="sh">Gemist?</div>' + (v ? '<p class="small" style="margin:0 0 6px">' + advText(v, t) + '</p><div class="row" style="margin:0 0 10px">' + advBtn(w, v, t) + '</div>' : '') + (fd.length ? '<div class="small muted" style="margin:0 0 6px">Zelf kiezen, op een vrije dag later deze week:</div><div class="days">' +
         fd.map(function (x) { return '<button type="button" data-a="wo-edit" data-o="' + o + '" data-x="move" data-to="' + x.d + '">' + esc(x.d === t ? 'Vandaag' : E.DOW[x.i] + ' ' + E.parseYmd(x.d).getDate()) + '</button>'; }).join('') + '</div>' : '') +
-        '<div class="small muted" style="margin:10px 0 6px">Of sla hem over. Dan telt hij niet meer mee in deze week:</div><div class="row"><button class="btn" data-a="wo-edit" data-o="' + o + '" data-x="skip">Overslaan</button></div></div>';
+        (v && v.act === 'skip' ? '' : '<div class="small muted" style="margin:10px 0 6px">Of sla hem over. Dan telt hij niet meer mee in deze week:</div><div class="row"><button class="btn" data-a="wo-edit" data-o="' + o + '" data-x="skip">Overslaan</button></div>') + '</div>';
     }
     if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return L0;
     var orig = w.orig || w.date, mon = E.mondayOf(E.parseYmd(w.date)), h = L0;
@@ -1376,12 +1376,44 @@
     return h + '<p class="muted" style="margin:0 0 10px">Neem eerst een rustige week. Kies daarna een nieuw doel; je XP, stickers en mascotte blijven bewaard.</p><button class="btn primary" data-a="goto-new">Nieuw schema maken</button></div>';
   }
   /* gemiste trainingen van deze week: inhalen of overslaan */
-  function missedCard(wk, t) {
+  function missAdvice(ann, t) {
+    var X = window.LCExtra, ci = liveWeek(S.plan, t), ran = {}, al = function (km) { return X && S.acts.length >= 5 ? X.loadAlert(E.weeklySeries(S.acts, S.profile, t, 12), km, feelLog(), t).level : 0; };
+    Object.keys(runsByDay()).forEach(function (d) { ran[d] = 1; });
+    var adv = ci < 0 ? {} : E.adviseMissed(ann, t, { ran: ran, late: new Date().getHours() >= 20, risk: al(0) > 0 || al(ann.weeks[ci].plannedKm) === 2 });
+    // even proberen: hoeveel km wordt het op de nieuwe dag? (het schema kan intussen lichter zijn gemaakt)
+    Object.keys(adv).forEach(function (o) {
+      var v = adv[o]; if (v.act === 'skip') return;
+      try {
+        var p = v.act === 'instead' ? E.replaceWith(S.plan, o, v.drop, v.to, t) : E.editWorkout(S.plan, o, 'move', v.to, t);
+        p.weeks.forEach(function (wk) { wk.workouts.forEach(function (w) { if (w.date === v.to) v.km = w.km; }); });
+        var was = ann.weeks[ci].workouts.filter(function (w) { return (w.orig || w.date) === o; })[0];
+        if (was && v.km < was.km - 0.5) v.why += ' Hij is korter dan eerst, omdat je schema intussen is aangepast.';
+      } catch (e) { adv[o] = { act: 'skip', why: e.message }; }
+    });
+    return adv;
+  }
+  function dagNaam(d, t) { return d === t ? 'vandaag' : d === E.ymd(E.addDays(E.parseYmd(t), 1)) ? 'morgen' : fmtD(d, { weekday: 'long' }); }
+  function advText(v, t) {
+    var dg = v.to && dagNaam(v.to, t);
+    return '<b>Voorstel: ' + esc(v.act === 'move' ? 'doe hem ' + dg : v.act === 'instead' ? 'doe hem ' + dg + ', in plaats van ' + v.dropTitle.toLowerCase() : 'sla hem over') + (v.km ? ' (' + kmS(v.km) + ' km)' : '') + '.</b> ' + esc(v.why);
+  }
+  function advBtn(w, v, t) {
+    var o = esc(w.orig || w.date), dg = v.to && esc(dagNaam(v.to, t));
+    return v.act === 'move' ? '<button class="btn primary" data-a="wo-edit" data-o="' + o + '" data-x="move" data-to="' + v.to + '">Zet op ' + dg + '</button>' :
+      v.act === 'instead' ? '<button class="btn primary" data-a="wo-instead" data-o="' + o + '" data-drop="' + esc(v.drop) + '" data-to="' + v.to + '">Ruil op ' + dg + '</button>' :
+      '<button class="btn primary" data-a="wo-edit" data-o="' + o + '" data-x="skip">Overslaan</button>';
+  }
+  function missedCard(ann, wk, t) {
+    var adv = wk ? missAdvice(ann, t) : {};
     return (wk ? wk.workouts : []).filter(function (w) { return canCatchUp(w, t); }).map(function (w) {
-      var vrij = freeDays(w, t).some(function (x) { return !x.taken; });
-      return '<div class="notice"><b class="k">Gemist</b>' + esc(w.title) + ' van ' + esc(fmtD(w.date, { weekday: 'long' })) + ' (' + kmS(w.km) + ' km) telt nog mee in je week.<div class="row" style="margin-top:8px">' +
-        (vrij ? '<button class="btn" data-a="goto-wo" data-d="' + esc(w.date) + '">Verplaatsen</button>' : '') + '<button class="btn" data-a="wo-edit" data-o="' + esc(w.orig || w.date) + '" data-x="skip">Overslaan</button></div></div>';
+      var v = adv[w.orig || w.date], vrij = freeDays(w, t).some(function (x) { return !x.taken; }); if (!v) return '';
+      return '<div class="notice"><b class="k">Gemist</b>' + esc(w.title) + ' van ' + esc(fmtD(w.date, { weekday: 'long' })) + ' (' + kmS(w.km) + ' km).<p style="margin:6px 0 0">' + advText(v, t) + '</p><div class="row" style="margin-top:8px">' + advBtn(w, v, t) +
+        (v.act !== 'skip' ? '<button class="btn" data-a="wo-edit" data-o="' + esc(w.orig || w.date) + '" data-x="skip">Overslaan</button>' : '') + (vrij ? '<button class="btn" data-a="goto-wo" data-d="' + esc(w.date) + '">Andere dag</button>' : '') + '</div></div>';
     }).join('');
+  }
+  function doInstead(orig, drop, to) {
+    try { S.plan = E.replaceWith(S.plan, orig, drop, to, today()); } catch (e) { toast(e.message); return; }
+    persist({ plan: true }); render(); toast('Geruild. De rustige loop is overgeslagen.');
   }
   function viewOverview() {
     if (!S.acts.length && !S.plan) return xmasBanner() + viewWelcome();
@@ -1414,7 +1446,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += missedCard(curWk, t) + wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
+      h += missedCard(ann, curWk, t) + wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
@@ -2227,6 +2259,7 @@
         render(); break;
       case 'sd-apply': baseDaysApply(); break;
       case 'wo-km': kmSet(b.getAttribute('data-o'), +b.getAttribute('data-km')); break;
+      case 'wo-instead': doInstead(b.getAttribute('data-o'), b.getAttribute('data-drop'), b.getAttribute('data-to')); break;
       case 'wo-edit': editWo(b.getAttribute('data-o'), b.getAttribute('data-x'), b.getAttribute('data-to')); break;
       case 'per-set': var pf = S.perForm || {}; setPeriod({ mode: pf.mode || 'rustig', from: pf.from || today(), to: pf.to || null }); break;
       case 'per-stop': setPeriod(null); break;
