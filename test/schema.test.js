@@ -70,3 +70,21 @@ test('rustige periode geldt alleen voor de weken waarin hij valt', () => {
 test('fietsweek: rit telt en blijft op de gekozen dag', () => {
   assert.strictEqual(B.week({ days: [2], mins: 60, from: T, edits: {} }, '2027-01-04', [], false)[0].date, WO);
 });
+test('gemiste training overslaan: uit het weektotaal, blijft weg na wijzigen, en precies terug te zetten', () => {
+  const p0 = plan(), nu = DO, km = op(p0, DI)[0].km; let p = E.editWorkout(p0, DI, 'skip', null, nu);
+  assert.strictEqual(op(p, DI).length, 0); assert.ok(Math.abs(p0.weeks[1].plannedKm - km - p.weeks[1].plannedKm) < 0.06);
+  p = E.editWorkout(p, DO, 'move', '2027-01-08', nu); p = E.rebuild(p, p.spec, nu); assert.strictEqual(op(p, DI).length, 0);
+  assert.deepStrictEqual(E.skipped(p, nu), [{ orig: DI, date: DI }]); assert.strictEqual(E.skipped(p, '2027-01-11').length, 0);
+  p = E.editWorkout(p, DI, 'unskip', null, nu); assert.deepStrictEqual(op(p, DI), op(p0, DI)); assert.strictEqual(p.weeks[1].plannedKm, p0.weeks[1].plannedKm); assert.ok(!p.spec.edits[DI]);
+  p = E.editWorkout(p, DI, 'move', '2027-01-09', nu); assert.strictEqual(op(p, '2027-01-09').length, 1); assert.strictEqual(op(p, DI).length, 0);
+});
+test('verplaatste training die je daarna mist, kun je ook overslaan', () => {
+  let p = E.editWorkout(plan(), DI, 'move', WO, T); const w = op(p, WO)[0]; p = E.editWorkout(p, DI, 'skip', null, DO); assert.strictEqual(op(p, WO).length, 0);
+  p = E.editWorkout(p, DI, 'unskip', null, DO); assert.deepStrictEqual(op(p, WO)[0], w); assert.strictEqual(p.spec.edits[DI].to, WO);
+});
+test('achteraf overslaan verbergt niet dat je minder liep: het schema wordt net zo goed lichter', () => {
+  const run = d => ({ id: d, start: new Date(d + 'T09:00:00') / 1000, sport: 'run', dist: 6500, dur: 2500, avgHr: 140, bests: {} });
+  const acts = [run('2026-12-29'), run('2026-12-31'), run(DO)], p0 = plan(), nu = '2027-01-10', ma = '2027-01-12';
+  let p = E.editWorkout(p0, DI, 'skip', null, nu); p = E.editWorkout(p, p.weeks[1].workouts.slice(-1)[0].date, 'move', nu, nu);
+  const a = E.adaptPlan(p0, acts, {}, ma), b = E.adaptPlan(p, acts, {}, ma); assert.ok(/volume/.test(a.changes.join())); assert.deepStrictEqual(b.changes, a.changes);
+});

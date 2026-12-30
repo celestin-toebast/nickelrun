@@ -982,10 +982,10 @@
   function editCtl(w) {
     var t = today(), L0 = linkCtl(w, t);
     if (canCatchUp(w, t)) {
-      var fd = freeDays(w, t).filter(function (x) { return !x.taken; });
-      if (!fd.length) return L0;
-      return L0 + '<div class="sec"><div class="sh">Gemist? Haal hem in</div><div class="small muted" style="margin:0 0 6px">Op een vrije dag later deze week:</div><div class="days">' +
-        fd.map(function (x) { return '<button type="button" data-a="wo-edit" data-o="' + (w.orig || w.date) + '" data-x="move" data-to="' + x.d + '">' + esc(x.d === t ? 'Vandaag' : E.DOW[x.i] + ' ' + E.parseYmd(x.d).getDate()) + '</button>'; }).join('') + '</div></div>';
+      var fd = freeDays(w, t).filter(function (x) { return !x.taken; }), o = w.orig || w.date;
+      return L0 + '<div class="sec"><div class="sh">Gemist?</div>' + (fd.length ? '<div class="small muted" style="margin:0 0 6px">Haal hem in op een vrije dag later deze week:</div><div class="days">' +
+        fd.map(function (x) { return '<button type="button" data-a="wo-edit" data-o="' + o + '" data-x="move" data-to="' + x.d + '">' + esc(x.d === t ? 'Vandaag' : E.DOW[x.i] + ' ' + E.parseYmd(x.d).getDate()) + '</button>'; }).join('') + '</div>' : '') +
+        '<div class="small muted" style="margin:10px 0 6px">Of sla hem over. Dan telt hij niet meer mee in deze week:</div><div class="row"><button class="btn" data-a="wo-edit" data-o="' + o + '" data-x="skip">Overslaan</button></div></div>';
     }
     if (w.type === 'race' || (w.state !== 'today' && w.state !== 'upcoming')) return L0;
     var orig = w.orig || w.date, mon = E.mondayOf(E.parseYmd(w.date)), h = L0;
@@ -1375,6 +1375,14 @@
     }
     return h + '<p class="muted" style="margin:0 0 10px">Neem eerst een rustige week. Kies daarna een nieuw doel; je XP, stickers en mascotte blijven bewaard.</p><button class="btn primary" data-a="goto-new">Nieuw schema maken</button></div>';
   }
+  /* gemiste trainingen van deze week: inhalen of overslaan */
+  function missedCard(wk, t) {
+    return (wk ? wk.workouts : []).filter(function (w) { return canCatchUp(w, t); }).map(function (w) {
+      var vrij = freeDays(w, t).some(function (x) { return !x.taken; });
+      return '<div class="notice"><b class="k">Gemist</b>' + esc(w.title) + ' van ' + esc(fmtD(w.date, { weekday: 'long' })) + ' (' + kmS(w.km) + ' km) telt nog mee in je week.<div class="row" style="margin-top:8px">' +
+        (vrij ? '<button class="btn" data-a="goto-wo" data-d="' + esc(w.date) + '">Verplaatsen</button>' : '') + '<button class="btn" data-a="wo-edit" data-o="' + esc(w.orig || w.date) + '" data-x="skip">Overslaan</button></div></div>';
+    }).join('');
+  }
   function viewOverview() {
     if (!S.acts.length && !S.plan) return xmasBanner() + viewWelcome();
     var t = today(), ann = S.plan ? E.annotate(S.plan, S.acts, t) : null;
@@ -1406,7 +1414,7 @@
         h += '<div class="card today-card t-rest"><div class="tag">Vandaag</div><h2 class="hero">Rustdag</h2><p class="muted" style="margin:0">Herstel hoort bij de training: hier word je sterker van.' + (kr ? '' : '') + '</p>' + (kr ? '<div class="row" style="margin-top:10px"><button class="btn" data-a="tab" data-t="kracht">🌙 Avondroutine (± 10 min)</button></div>' : '') + (S.exAdd === t ? exChooser(t) : '<div class="row" style="margin-top:10px"><button class="btn" data-a="ex-open" data-d="' + t + '">🏃 Toch zin om te lopen?</button></div>') + '</div>';
       }
       if (tw && new Date().getHours() >= 19 && !krAvondToday(t) && krWeekCount(t, function (id) { return id === 'AV'; }) < 4) h += '<div class="notice"><b class="k">🌙</b>Nog even je avondroutine voor het slapen (± 10 min). <button class="btn" style="padding:2px 10px" data-a="tab" data-t="kracht">Bekijk</button></div>';
-      h += wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
+      h += missedCard(curWk, t) + wxWeekendSlot(t) + bkSlot(t) + partnerInbox() + weekGoalCard(ann, t) + partnerCard();
       var nx = all.filter(function (w) { return w.date > t; }).slice(0, 3);
       if (nx.length) {
         h += '<h3 class="secth">Hierna</h3><div class="nextlist">' + nx.map(function (w) {
