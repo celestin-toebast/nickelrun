@@ -119,7 +119,7 @@
   function sync(plan, todayYmd, opts) {
     opts = opts || {};
     if (!plan) return Promise.reject(new Error('Geen schema'));
-    if (busy) { again = true; return Promise.resolve(null); }
+    if (busy) { again = [plan, todayYmd, Object.assign({}, opts, { interactive: false })]; return Promise.resolve(null); } // straks opnieuw, met de nieuwste stand
     busy = true;
     return getToken(!!opts.interactive).then(function (t) { return ensureCalendar(); }).then(function (calId) {
       var evs = [];
@@ -137,7 +137,7 @@
           });
         });
       });
-    }).then(function (c) { busy = false; if (again) { again = false; } return c; }, function (e) { busy = false; again = false; throw e; });
+    }).then(function (c) { busy = false; if (again) { var a = again; again = false; return sync(a[0], a[1], a[2]).then(function (c2) { return c2 || c; }); } return c; }, function (e) { busy = false; again = false; throw e; });
   }
   function connect() { ls(K_ON, '1'); return getToken(true).then(function () { return ensureCalendar(); }); }
   function disconnect() {

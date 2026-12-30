@@ -7,7 +7,7 @@
   /* wat meegaat naar de cloud; de Intervals-sleutel en toestelstatus blijven bewust lokaal */
   var KEYS = ['loopcoach:v1', 'sr:lvl', 'sr:nk:seen', 'sr:season'];
   var st = { on: !!(URL_ && KEY), sess: null, busy: false, msg: '', last: null, conflict: null };
-  var timer = null, listeners = [];
+  var timer = null, listeners = [], bezig = null;
   function emit() { listeners.forEach(function (f) { try { f(); } catch (e) { /* niets */ } }); }
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* geen opslag */ } return null; }
   function jwtSub(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch (e) { return null; } }
@@ -29,8 +29,14 @@
     var r = await fetch(URL_ + path, { method: opt.method || 'GET', headers: h, body: opt.body });
     return r;
   }
-  async function refresh() {
-    if (!st.sess || Date.now() < st.sess.exp - 60000) return;
+  /* meerdere verzoeken tegelijk vernieuwen de sessie samen één keer */
+  var vern = null;
+  function refresh() {
+    if (!st.sess || Date.now() < st.sess.exp - 60000) return Promise.resolve();
+    if (!vern) { vern = vernieuw(); vern.then(function () { vern = null; }, function () { vern = null; }); }
+    return vern;
+  }
+  async function vernieuw() {
     var r = await fetch(URL_ + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: st.sess.refresh }) });
     if (!r.ok) { if (r.status === 400 || r.status === 401) { saveSess(null); emit(); } throw new Error('sessie'); }
     var j = await r.json(); saveSess({ access: j.access_token, refresh: j.refresh_token || st.sess.refresh, exp: Date.now() + (+j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || st.sess.email, uid: jwtSub(j.access_token) });
@@ -47,18 +53,30 @@
     var rows = await r.json(); return rows[0] || null;
   }
   async function push() {
-    var now = new Date().toISOString();
+    var now = new Date().toISOString(), mod = ls(K_MOD);
     var r = await api('/rest/v1/nr_data?on_conflict=user_id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: st.sess.uid, data: collect(), updated_at: now }) });
     if (!r.ok) throw new Error('opslaan ' + r.status);
-    ls(K_AT, now); ls(K_MOD, now); st.last = now;
+    ls(K_AT, now); st.last = now;
+    if (ls(K_MOD) === mod) ls(K_MOD, now); // tijdens het versturen iets gewijzigd? dan blijft dat openstaan
+    else { ls(K_MOD, new Date(Date.now() + 1).toISOString()); later(); }
   }
+  function later() { clearTimeout(timer); timer = setTimeout(function () { if (!st.conflict && navigator.onLine !== false) sync(false); }, 2500); }
   function apply(remote) {
     Object.keys(remote.data || {}).forEach(function (k) { if (KEYS.indexOf(k) >= 0 && typeof remote.data[k] === 'string') ls(k, remote.data[k]); });
     ls(K_AT, remote.updated_at); ls(K_MOD, remote.updated_at);
+    // de runs van dit toestel kunnen net anders zijn: bij de volgende keer ruim opnieuw ophalen
+    ls('sr:icu:lastImport', null); ls('sr:bike:imp', null);
+    st.reloading = true; // tot de herstart niets meer opslaan: in het geheugen staan nog de oude gegevens
   }
   /* de kern: kijk wat nieuwer is en handel daarnaar */
-  async function sync(manual) {
-    if (!st.on || !st.sess || st.busy) return; st.busy = true; st.msg = ''; emit();
+  function sync(manual) {
+    if (!st.on || !st.sess || st.reloading) return Promise.resolve();
+    if (bezig) return bezig;
+    bezig = doSync(manual); bezig.then(function () { bezig = null; }, function () { bezig = null; });
+    return bezig;
+  }
+  async function doSync(manual) {
+    st.busy = true; st.msg = ''; emit();
     try {
       await whoami();
       var remote = await fetchRemote(), at = ls(K_AT), mod = ls(K_MOD), localDirty = !at || (mod && mod > at);
@@ -86,15 +104,27 @@
     },
     sync: function () { return sync(true); },
     out: function () { saveSess(null); ls(K_AT, null); st.msg = 'Uitgelogd. De gegevens op dit toestel blijven staan.'; emit(); },
-    keepLocal: async function () { st.conflict = null; st.busy = false; try { st.busy = true; emit(); await push(); st.msg = 'Dit toestel is bewaard in je account.'; } catch (e) { st.msg = 'Opslaan lukte niet.'; } st.busy = false; emit(); },
+    keepLocal: async function () { var oud = st.conflict; st.conflict = null; try { st.busy = true; emit(); await push(); st.msg = 'Dit toestel is bewaard in je account.'; } catch (e) { st.conflict = oud; st.msg = 'Opslaan lukte niet. Probeer het nog eens met internet.'; } st.busy = false; emit(); },
     keepCloud: function () { var rm = st.conflict; st.conflict = null; if (rm) { apply(rm); setTimeout(function () { location.reload(); }, 300); } },
     /* wordt aangeroepen na elke lokale wijziging */
-    touch: function () { if (!st.on || !st.sess) return; ls(K_MOD, new Date().toISOString()); clearTimeout(timer); timer = setTimeout(function () { if (!st.conflict && navigator.onLine !== false) sync(false); }, 2500); }
+    touch: function () { if (!st.on || !st.sess) return; ls(K_MOD, new Date().toISOString()); later(); },
+    /* eerst kijken of er nieuwere gegevens in het account staan, pas daarna zelf iets bewaren */
+    fresh: function () { return sync(false); },
+    /* alles wissen, ook in het account; geeft false als dat niet lukt */
+    wipe: async function () {
+      clearTimeout(timer);
+      if (st.sess) {
+        if (bezig) try { await bezig; } catch (e) { /* maakt niet uit */ }
+        try { var r = await api('/rest/v1/nr_data?user_id=eq.' + st.sess.uid, { method: 'DELETE' }); if (!r.ok) return false; } catch (e) { return false; }
+      }
+      clearTimeout(timer); KEYS.concat([K_AT, K_MOD, 'sr:icu:lastImport', 'sr:bike:imp', 'sr:icu:tried']).forEach(function (k) { ls(k, null); });
+      st.conflict = null; st.last = null; return true;
+    }
   };
   window.NRCloud = NR;
   if (!st.on) return;
   takeHash(); loadSess(); st.last = ls(K_AT);
   window.addEventListener('online', function () { sync(false); });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sync(false); });
-  if (st.sess) setTimeout(function () { sync(false); }, 800);
+  // bij het openen kijkt app.js als eerste (fresh), nog voordat er iets wordt opgeslagen
 })();

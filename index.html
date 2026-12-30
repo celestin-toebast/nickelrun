@@ -124,7 +124,7 @@ details.tbl summary{cursor:pointer;color:var(--text-2);font-size:12px;margin-top
 .banner button{margin-left:10px;font:inherit;font-weight:700;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;padding:2px 10px;cursor:pointer}
 .empty{text-align:center;padding:40px 16px}
 .pace-t td:first-child{font-weight:650}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;max-width:90vw;z-index:20;font-weight:600}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;width:max-content;max-width:90vw;z-index:20;font-weight:600}
 @media (max-width:700px){
 .top-in{flex-wrap:nowrap;justify-content:space-between;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top))}
 .brand{font-size:17px}
@@ -203,6 +203,8 @@ body.winter .xmas-hat{font-size:15px;margin-left:2px}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .kr-list{margin:0;padding:14px 16px 6px 34px;font-size:15px}.kr-list li{margin-bottom:12px;padding-left:2px}.kr-list li b{margin-right:6px}.kr-list .chip{display:inline-block;margin-bottom:2px}
 
+/* knopjes groot genoeg voor een duim */
+button.chip{min-height:38px;padding:6px 12px;cursor:pointer}.btn.icon{min-width:44px;min-height:40px;justify-content:center}
 /* ---------- Runna-achtige opbouw: navigatie met iconen, kalender met tegels, voortgang ---------- */
 :root{--t-easy:#2fa84f;--t-long:#8b5cf6;--t-q:#f08a24;--t-hard:#e5484d;--t-race:#d6409f;--t-act:#8a93a0;--t-bike:#0e9fb0}
 nav.tabs button{display:inline-flex;align-items:center;gap:6px}
@@ -372,6 +374,11 @@ img.mq3{display:block;opacity:0;transition:opacity .25s}img.mq3.on{opacity:1}.mq
 <script src="extra.js"></script>
 <script src="bike.js"></script>
 <script src="app.js"></script>
-<script>if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+<script>if ('serviceWorker' in navigator && location.protocol !== 'file:') (function () {
+  var sw = navigator.serviceWorker, had = !!sw.controller;
+  /* stond de app al langer open en komt er een nieuwe versie, dan laadt app.js die zodra je terugkomt */
+  sw.addEventListener('controllerchange', function () { if (had && performance.now() > 60000) window.NRUpdate = true; had = true; });
+  sw.register('sw.js').then(function (r) { if (!r) return; document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') r.update().catch(function () {}); }); }).catch(function () {});
+})();</script>
 </body>
 </html>

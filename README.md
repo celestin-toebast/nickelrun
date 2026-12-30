@@ -31,6 +31,8 @@ Dezelfde koppeling haalt ook je gelopen runs op (Garmin → Intervals.icu → ap
 - Per training (Schema → week → Aanpassen): verplaatsen binnen de week (staat er al een training, dan wisselen ze), rustig maken, korter (2/3), overslaan, of terug naar het origineel.
 - Per week: loopdagen aan/uit en de dag van de lange duurloop. Losse aanpassingen in die week vervallen dan.
 - Blessure of rustiger aan (Schema): een periode met *Rustiger aan* (alles rustig, 75%), *Terugkomen na blessure* (helft, max 5 km) of *Rust*. Na rust of blessure van 5+ dagen is de week erna een rustige opbouw (80%, geen tempo).
+- Overgeslagen? In de kalender staat op die dag *Overgeslagen* met een knop om hem terug te zetten.
+- Op een andere dag gelopen dan gepland: open de training en tik bij *Op een andere dag gelopen?* op je loop. Die telt dan als deze training.
 - Alles blijft gelden als het schema zich na een upload bijstelt, en gaat vanzelf mee naar Intervals.icu/Garmin en Google Agenda.
 
 ## Weervoorstel
@@ -47,6 +49,9 @@ Elke gelopen training krijgt een score van 0 tot 100 met korte feedback (Schema 
 
 ## Garmin via USB (zonder Intervals.icu)
 Workouts gaan als `.fit` via USB naar het horloge (zie LEESMIJ in de zip die de app maakt).
+
+## Testen
+`node --test test/*.test.js` controleert de regels van het schema (verplaatsen, overslaan, koppelen, belasting). Geen installatie nodig.
 
 ## Opbouw
 `engine.js` (schema-motor), `core-wasm.js` (Rust-rekenkern, broncode in `stokvis-core/`), `bike.js` (fietsritten), `fit.js` (bestandslezers), `gcal.js` (agenda), `intervals.js` (Intervals.icu/Garmin), `app.js` (scherm), `sw.js` (offline).

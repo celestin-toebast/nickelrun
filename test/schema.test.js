@@ -1,0 +1,72 @@
+/* Draaien met: node --test test/*.test.js   (geen installatie nodig) */
+const test = require('node:test'), assert = require('node:assert');
+const E = require('../engine.js'), B = require('../bike.js');
+const g = {}; new Function('window', require('fs').readFileSync(__dirname + '/../extra.js', 'utf8'))(g); const X = g.LCExtra;
+const T = '2026-12-29', DI = '2027-01-05', WO = '2027-01-06', DO = '2027-01-07';
+const plan = (goal, raceDate, days) => E.buildPlan({ minKm: 3, goal: goal || '10k', raceDate: raceDate || '2027-03-14', days: days || [1, 3, 6], longDay: 6, startVol: 20, startLong: 8 }, { vdot: 40 }, T, {});
+const week = (p, i) => p.weeks[i].workouts;
+const op = (p, d) => p.weeks.flatMap(w => w.workouts).filter(w => w.date === d);
+const uniek = p => { const d = p.weeks.flatMap(w => w.workouts.map(x => x.date)); assert.strictEqual(new Set(d).size, d.length, 'twee trainingen op één dag'); };
+
+test('rustig of korter maken na verplaatsen laat de training op de nieuwe dag', () => {
+  let p = E.editWorkout(plan(), DI, 'move', WO, T);
+  p = E.editWorkout(p, DI, 'easy', null, T); assert.strictEqual(op(p, WO).length, 1); assert.strictEqual(op(p, DI).length, 0);
+  p = E.editWorkout(p, DI, 'short', null, T); assert.match(op(p, WO)[0].title, /aangepast.*korter/);
+});
+test('omgewisselde trainingen terugzetten geeft nooit twee op één dag', () => {
+  const p0 = plan(), p = E.editWorkout(p0, DI, 'move', DO, T); uniek(p);
+  const q = E.editWorkout(p, DI, null, null, T); uniek(q);
+  assert.deepStrictEqual(week(q, 1).map(w => w.date + w.title), week(p0, 1).map(w => w.date + w.title));
+});
+test('overslaan en terugzetten', () => {
+  let p = E.editWorkout(plan(), DI, 'move', WO, T); p = E.editWorkout(p, DI, 'skip', null, T);
+  assert.deepStrictEqual(E.skipped(p, T), [{ orig: DI, date: WO }]);
+  p = E.editWorkout(p, DI, 'unskip', null, T); assert.strictEqual(op(p, WO).length, 1); assert.strictEqual(E.skipped(p, T).length, 0);
+  p = E.editWorkout(p, DI, 'skip', null, T); p = E.editWorkout(p, DO, 'move', WO, T);
+  assert.throws(() => E.editWorkout(p, DI, 'unskip', null, T), /andere training/);
+});
+test('extra loop ruilt mee en verdwijnt niet', () => {
+  let p = E.addExtra(plan(), WO, 5, T); p = E.editWorkout(p, DI, 'move', WO, T);
+  uniek(p); assert.ok(op(p, DI)[0].extra); assert.ok(!op(p, WO)[0].extra);
+});
+test('ingehaalde training blijft staan bij Origineel terug', () => {
+  const nu = WO; let p = E.editWorkout(plan(), DI, 'move', '2027-01-08', nu);
+  p = E.editWorkout(p, DI, 'easy', null, nu); p = E.editWorkout(p, DI, null, null, nu);
+  assert.strictEqual(op(p, '2027-01-08').length, 1); assert.strictEqual(op(p, DI).length, 0);
+});
+test('loop op een andere dag koppelen, blijft na bijstellen, en weer los', () => {
+  const nu = '2027-01-08', run = (d, km) => ({ id: d, start: new Date(d + 'T09:00:00') / 1000, sport: 'run', dist: km * 1000, dur: km * 380, avgHr: 140, bests: {} });
+  const p0 = plan(), acts = [run(WO, 7)];
+  let p = E.linkRun(p0, DI, WO, nu); uniek(p);
+  assert.strictEqual(E.annotate(p, acts, nu).weeks[1].workouts[0].state, 'done');
+  p = E.rebuild(p, p.spec, nu); assert.strictEqual(op(p, WO).length, 1); assert.strictEqual(op(p, DI).length, 0);
+  p = E.unlinkRun(p, DI, nu); assert.strictEqual(op(p, DI).length, 1); assert.strictEqual(op(p, WO).length, 0); assert.ok(!p.spec.edits[DI]);
+  assert.throws(() => E.linkRun(p0, DI, '2027-01-02', nu), /dezelfde week/);
+});
+test('willekeurig schuiven, overslaan en terugzetten: nooit dubbel, nooit iets kwijt', () => {
+  let s = 7; const r = n => (s = (s * 16807) % 2147483647) % n;
+  const days = [4, 5, 6, 7, 8, 9, 10].map(d => '2027-01-' + String(d).padStart(2, '0'));
+  for (let k = 0; k < 60; k++) {
+    let p = plan(null, null, [0, 2, 4, 6]); const n = week(p, 1).length;
+    for (let i = 0; i < 12; i++) {
+      const o = week(p, 1)[r(week(p, 1).length)]; if (!o) break;
+      try { p = E.editWorkout(p, o.orig || o.date, ['move', 'easy', 'short', 'skip', null][r(5)], days[r(7)], T); } catch (e) { /* mag weigeren */ }
+      E.skipped(p, T).forEach(x => { try { if (r(2)) p = E.editWorkout(p, x.orig, 'unskip', null, T); } catch (e) { /* bezet */ } });
+      uniek(p); assert.strictEqual(week(p, 1).length + E.skipped(p, T).length, n);
+    }
+  }
+});
+test('het schema zelf geeft geen rood alarm na een herstelweek', () => {
+  ['5k', '10k', 'half'].forEach(g0 => { const p = plan(g0, '2027-04-25'); p.weeks.forEach((w, i) => { if (i < 3) return;
+    const r = X.loadAlert(p.weeks.slice(0, i).map(x => ({ km: x.plannedKm })).concat([{ km: 0 }]), w.plannedKm, {}, T); assert.ok(r.level < 2, g0 + ' week ' + (i + 1)); }); });
+});
+test('echte sprong in kilometers geeft nog wel alarm', () => {
+  assert.strictEqual(X.loadAlert([{ km: 20 }, { km: 20 }, { km: 20 }, { km: 30 }], 0, {}, T).level, 2);
+});
+test('rustige periode geldt alleen voor de weken waarin hij valt', () => {
+  const p = E.setPeriod(plan(), { mode: 'rustig', from: T, to: '2027-01-03' }, T);
+  assert.ok(E.calmWeek(p, '2026-12-28')); assert.ok(!E.calmWeek(p, '2027-01-04'));
+});
+test('fietsweek: rit telt en blijft op de gekozen dag', () => {
+  assert.strictEqual(B.week({ days: [2], mins: 60, from: T, edits: {} }, '2027-01-04', [], false)[0].date, WO);
+});

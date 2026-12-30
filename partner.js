@@ -5,6 +5,19 @@
   var ls = [];
   function emit() { ls.forEach(function (f) { try { f(); } catch (e) { if (window.console) console.error('partner', e); } }); }
   function uid() { return N.state.sess && N.state.sess.uid; }
+  /* wat een ander deelt is niet te vertrouwen: alleen gewone getallen en korte teksten doorlaten */
+  function schoon(p) {
+    if (!p) return null;
+    var d = p.data && typeof p.data === 'object' ? p.data : {}, o = {};
+    ['n', 'd', 'km', 'pk', 'streak', 'lvl', 'total'].forEach(function (k) { var v = Number(d[k]); o[k] = isFinite(v) && v > 0 ? Math.min(v, 1e6) : 0; });
+    o.n = Math.min(14, Math.floor(o.n)); o.lvn = String(d.lvn || '').slice(0, 40); o.ico = String(d.ico || '').slice(0, 8);
+    var m = d.mc; if (m && typeof m === 'object') {
+      var M = window.NRMascot, eq = {};
+      Object.keys(m.eq && typeof m.eq === 'object' ? m.eq : {}).forEach(function (k) { var it = M && M.BY[m.eq[k]]; if (it && it.slot === k) eq[k] = it.id; });
+      o.mc = { sp: M && Object.prototype.hasOwnProperty.call(M.SPECIES, m.sp) ? m.sp : 'vos', col: /^#[0-9a-f]{3,8}$/i.test(m.col || '') ? m.col : '', nm: String(m.nm || '').slice(0, 20), eq: eq, l: Math.max(1, Math.min(1000, Math.floor(+m.l || 1))) };
+    }
+    return { email: String(p.email || '').toLowerCase(), name: String(p.name || '').slice(0, 40), data: o, updated_at: p.updated_at };
+  }
   async function load() {
     if (!N.state.sess || navigator.onLine === false) return;
     try {
@@ -12,8 +25,8 @@
       if (!r1.ok) { P.ok = false; P.loaded = true; emit(); return; }
       var rows = await r1.json(), me = uid();
       P.msgs = rows.filter(function (m) { return m.from_uid !== me; }); P.sent = rows.filter(function (m) { return m.from_uid === me; });
-      var r2 = await N.req('/rest/v1/nr_share?select=name,data,updated_at&user_id=neq.' + encodeURIComponent(me) + '&limit=1');
-      P.partner = r2.ok ? ((await r2.json())[0] || null) : null;
+      var r2 = await N.req('/rest/v1/nr_share?select=email,name,data,updated_at&user_id=neq.' + encodeURIComponent(me) + '&order=updated_at.desc&limit=10');
+      P.partners = r2.ok ? (await r2.json()).map(schoon) : []; P.partner = P.partners[0] || null;
       P.ok = true; P.loaded = true; emit();
     } catch (e) { /* offline of tijdelijk weg */ }
   }
